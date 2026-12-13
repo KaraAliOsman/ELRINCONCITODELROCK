@@ -3649,3 +3649,34 @@ details > p {
     padding-top: 12px;
   }
 }
+
+/* Logo del encabezado más destacado y título principal más contenido. */
+.header .brand {
+  width: 96px;
+  height: 96px;
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.hero h1 {
+  font-size: clamp(64px, 6.4vw, 96px);
+}
+@media (max-width: 900px) {
+  .header .brand {
+    width: 92px;
+    height: 92px;
+  }
+  .hero h1 {
+    font-size: 72px;
+  }
+}
+@media (max-width: 600px) {
+  .header .brand {
+    width: 84px;
+    height: 84px;
+  }
+  .hero h1 {
+    font-size: clamp(36px, 11vw, 46px);
+  }
+}
