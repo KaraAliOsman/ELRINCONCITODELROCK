@@ -19,6 +19,7 @@
     {
       "binding": "DB",
       "database_name": "rinconcito-db",
+      "database_id": "dc4b3f81-6a52-4c85-92ba-b68f4ea22373",
       "migrations_dir": "migrations",
     },
   ],
