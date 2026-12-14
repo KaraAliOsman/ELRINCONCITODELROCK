@@ -22,6 +22,15 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@v4
+      - name: Revisar que la rama ya esté preparada para la cuenta nueva
+        run: |
+          # Una rama que aún tiene la configuración de la cuenta antigua
+          # (por ejemplo main antes de unir cuenta-nueva) no debe seguir.
+          if grep -q '"account_id"' wrangler.jsonc ||
+            ! grep -q '"el-rinconcito-del-rock.cl"' wrangler.jsonc; then
+            echo "::error::Esta rama todavía tiene la configuración de la cuenta antigua. Ejecuta el flujo eligiendo la rama cuenta-nueva en 'Use workflow from'."
+            exit 1
+          fi
       - name: Revisar que existan los secretos de GitHub
         env:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
