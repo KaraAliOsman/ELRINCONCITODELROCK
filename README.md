@@ -2,8 +2,8 @@
 
 Tienda operativa de vinilos y CDs en Concepción. Diseño propio en blanco y negro, centrado en el logo oficial, las carátulas y la compra de discos. React + Vite, API en Cloudflare Workers e inventario en D1.
 
-**Tienda:** https://el-rinconcito-del-rock.aliosmankara111.workers.dev
-**Panel privado:** https://el-rinconcito-del-rock.aliosmankara111.workers.dev/admin
+**Tienda:** https://el-rinconcito-del-rock.cl
+**Panel privado:** https://el-rinconcito-del-rock.cl/admin
 
 ## Qué funciona
 
@@ -55,7 +55,9 @@ Worker: `el-rinconcito-del-rock`. D1: `rinconcito-db`. Recursos y enlaces config
 
 Secretos del Worker: `ADMIN_PASSWORD` y `SESSION_SECRET`, gestionados con `wrangler secret put`. Nunca son variables públicas de Vite. Rotar `SESSION_SECRET` cierra las sesiones existentes.
 
-Secretos de GitHub Actions: `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`. El token requiere editar Workers y D1 de esta cuenta. El flujo usa estos secretos únicamente en el job de despliegue, después de validar.
+Secretos de GitHub Actions: `NUEVA_CLOUDFLARE_API_TOKEN` y `NUEVA_CLOUDFLARE_ACCOUNT_ID` (cuenta de Cloudflare actual), más `ADMIN_PASSWORD` y `SESSION_SECRET`. El token requiere editar Workers, D1 y las rutas de Workers de la zona `el-rinconcito-del-rock.cl`. El flujo de publicación usa estos secretos únicamente en el job de despliegue, después de validar.
+
+Cuenta nueva desde cero: el flujo manual `Configurar cuenta nueva de Cloudflare` (`.github/workflows/configurar-cuenta-nueva.yml`) crea o reutiliza la D1 `rinconcito-db`, guarda su `database_id` en `wrangler.jsonc`, aplica migraciones, carga `data/seed.sql` y `data/artwork-update.sql`, publica el Worker con sus Custom Domains y guarda los secretos del Worker. Se puede repetir sin duplicar datos.
 
 ```sh
 npm run build
@@ -86,7 +88,7 @@ Exportar regularmente productos y pedidos desde el panel. Para un respaldo técn
 
 ## Conectar lo pendiente
 
-**Dominio:** añadir un Custom Domain al Worker en Cloudflare, usando el dominio que el negocio controle. El SEO construye URLs con el dominio de la solicitud; no requiere recompilar para actualizar canonical y sitemap.
+**Dominio:** `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` están configurados como Custom Domains en `wrangler.jsonc`; la zona debe estar activa en la misma cuenta de Cloudflare. El SEO construye URLs con el dominio de la solicitud; no requiere recompilar para actualizar canonical y sitemap.
 
 **Cobro online:** elegir proveedor y cuenta comercial, implementar inicio de pago en el Worker y webhook firmado, validar monto y CLP, y confirmar solo el pago acreditado. No marcar un pedido como pagado basándose en un retorno del navegador. Hay que coordinar la expiración de reservas y validar cancelaciones/reembolsos con ese proveedor antes de activar el cobro.
 

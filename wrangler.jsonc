@@ -1,11 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "el-rinconcito-del-rock",
-  "account_id": "8b0163597918b41cf5c6d61b87518515",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-13",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "el-rinconcito-del-rock.cl", "custom_domain": true },
+    { "pattern": "www.el-rinconcito-del-rock.cl", "custom_domain": true },
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -15,7 +19,6 @@
     {
       "binding": "DB",
       "database_name": "rinconcito-db",
-      "database_id": "771694b2-2398-4bf8-b104-c4d9e1e400c1",
       "migrations_dir": "migrations",
     },
   ],
