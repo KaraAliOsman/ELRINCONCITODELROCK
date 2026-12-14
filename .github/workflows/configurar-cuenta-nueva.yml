@@ -1,0 +1,139 @@
+name: Configurar cuenta nueva de Cloudflare
+# Se ejecuta a mano (botón "Run workflow" o API) desde la rama cuenta-nueva.
+# El disparador "push" solo sirve para que GitHub registre este flujo en la
+# rama: en ese caso el trabajo se salta y no toca Cloudflare.
+on:
+  workflow_dispatch:
+  push:
+    branches: [cuenta-nueva]
+    paths: [.github/workflows/configurar-cuenta-nueva.yml]
+permissions:
+  contents: write
+concurrency:
+  group: configurar-cuenta-nueva
+  cancel-in-progress: false
+jobs:
+  configurar:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.NUEVA_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.NUEVA_CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar que la rama ya esté preparada para la cuenta nueva
+        run: |
+          # Una rama que aún tiene la configuración de la cuenta antigua
+          # (por ejemplo main antes de unir cuenta-nueva) no debe seguir.
+          if grep -q '"account_id"' wrangler.jsonc ||
+            ! grep -q '"el-rinconcito-del-rock.cl"' wrangler.jsonc; then
+            echo "::error::Esta rama todavía tiene la configuración de la cuenta antigua. Ejecuta el flujo eligiendo la rama cuenta-nueva en 'Use workflow from'."
+            exit 1
+          fi
+      - name: Revisar que existan los secretos de GitHub
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+        run: |
+          missing=0
+          check() {
+            if [ -z "$2" ]; then
+              echo "::error::Falta el secreto de GitHub $1 (Settings > Secrets and variables > Actions)."
+              missing=1
+            fi
+          }
+          check NUEVA_CLOUDFLARE_API_TOKEN "$CLOUDFLARE_API_TOKEN"
+          check NUEVA_CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
+          check ADMIN_PASSWORD "$ADMIN_PASSWORD"
+          check SESSION_SECRET "$SESSION_SECRET"
+          if [ -n "$SESSION_SECRET" ] && [ "${#SESSION_SECRET}" -lt 32 ]; then
+            echo "::error::El secreto SESSION_SECRET debe tener al menos 32 caracteres."
+            missing=1
+          fi
+          exit "$missing"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run verify:artwork
+      - name: Crear o reutilizar la base D1 rinconcito-db
+        run: |
+          find_id() {
+            npx wrangler d1 list --json | sed -n '/^\[/,$p' | jq -r '.[] | select(.name == "rinconcito-db") | .uuid' | head -n 1
+          }
+          id="$(find_id)"
+          if [ -z "$id" ]; then
+            echo "Creando la base rinconcito-db en la cuenta nueva..."
+            npx wrangler d1 create rinconcito-db --update-config=false
+            id="$(find_id)"
+          else
+            echo "La base rinconcito-db ya existe; se reutiliza."
+          fi
+          if [ -z "$id" ]; then
+            echo "::error::No se pudo obtener el identificador de la base rinconcito-db."
+            exit 1
+          fi
+          node scripts/set-d1-database-id.mjs "$id"
+      - name: Guardar el database_id en la rama
+        run: |
+          if git diff --quiet -- wrangler.jsonc; then
+            echo "wrangler.jsonc ya tenía este database_id."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wrangler.jsonc
+          git commit -m "Use the new account's D1 database"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Aplicar migraciones
+        run: npx wrangler d1 migrations apply rinconcito-db --remote
+      - name: Cargar catálogo inicial (data/seed.sql)
+        run: npx wrangler d1 execute rinconcito-db --remote --yes --file data/seed.sql > "$RUNNER_TEMP/seed.log"
+      - name: Publicar la tienda y conectar los dominios
+        run: npx wrangler deploy
+      - name: Cargar carátulas (data/artwork-update.sql)
+        run: node scripts/apply-artwork-update.mjs
+      - name: Guardar ADMIN_PASSWORD y SESSION_SECRET en el Worker
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+        run: |
+          jq -n --arg a "$ADMIN_PASSWORD" --arg s "$SESSION_SECRET" \
+            '{ADMIN_PASSWORD: $a, SESSION_SECRET: $s}' | npx wrangler secret bulk
+          names="$(npx wrangler secret list --format json)"
+          for n in ADMIN_PASSWORD SESSION_SECRET; do
+            if ! grep -q "\"$n\"" <<<"$names"; then
+              echo "::error::El Worker no quedó con el secreto $n."
+              exit 1
+            fi
+          done
+          echo "Secretos del Worker guardados."
+  comprobar:
+    needs: configurar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar la tienda en el dominio
+        run: |
+          # El certificado del dominio puede tardar unos minutos la primera vez.
+          check_host() {
+            local host="$1"
+            for attempt in $(seq 1 40); do
+              if curl -fsS --max-time 20 "https://$host/" -o /dev/null &&
+                curl -fsS --max-time 20 "https://$host/api/health" | jq -e '.ok and .database' >/dev/null &&
+                curl -fsS --max-time 20 "https://$host/api/store" | jq -e '.stats.total >= 3000' >/dev/null; then
+                echo "OK: https://$host responde con el catálogo cargado."
+                return 0
+              fi
+              echo "Esperando a https://$host (intento $attempt de 40)..."
+              sleep 30
+            done
+            echo "::error::https://$host no respondió bien después de 20 minutos."
+            return 1
+          }
+          status=0
+          check_host el-rinconcito-del-rock.cl || status=1
+          check_host www.el-rinconcito-del-rock.cl || status=1
+          exit "$status"
