@@ -412,7 +412,10 @@ export function App() {
             </div>
             <div className="footer-bottom">
               <span>© {new Date().getFullYear()} El Rinconcito del Rock</span>
-              <span>Precios en pesos chilenos</span>
+              <span>
+                Precios en pesos chilenos
+                {cfg.onlinePayment && " · Pagos procesados por Mercado Pago"}
+              </span>
               <a
                 href="/admin"
                 onClick={(e) => {
@@ -596,6 +599,26 @@ function Home({
             Explorar catálogo
             <ArrowRight size={19} />
           </a>
+          <ul className="hero-perks" aria-label="Compra en la tienda">
+            {cfg.onlinePayment && (
+              <li>
+                <CreditCard size={16} />
+                Pago seguro con Mercado Pago
+              </li>
+            )}
+            {cfg.pickupEnabled && (
+              <li>
+                <MapPin size={16} />
+                Retiro gratis en {cfg.address}
+              </li>
+            )}
+            {cfg.shippingEnabled && (
+              <li>
+                <Truck size={16} />
+                Envíos a todo Chile
+              </li>
+            )}
+          </ul>
         </div>
         <div className="spotlight" aria-label="Discos destacados">
           {spotlight ? (
@@ -1246,11 +1269,25 @@ function ProductDetail({
             </p>
           )}
           <p>
-            <ShieldCheck size={18} />
+            {cfg.onlinePayment ? (
+              <CreditCard size={18} />
+            ) : (
+              <ShieldCheck size={18} />
+            )}
             <span>
-              El stock se confirma al reservar.
-              <br />
-              Sin cobros automáticos.
+              {cfg.onlinePayment ? (
+                <>
+                  <strong>Pago seguro con Mercado Pago</strong>
+                  <br />
+                  Crédito, débito o saldo · o paga al retirar
+                </>
+              ) : (
+                <>
+                  El stock se confirma al reservar.
+                  <br />
+                  Sin cobros automáticos.
+                </>
+              )}
             </span>
           </p>
         </div>

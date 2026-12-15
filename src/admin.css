@@ -2918,3 +2918,20 @@ td > small {
     flex: 1 1 100%;
   }
 }
+.scan-launch {
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .admin-header > .eyebrow,
+  .admin-header .admin-online {
+    display: none;
+  }
+  .admin-header > div {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .scan-launch {
+    flex: 1;
+    min-height: 44px;
+  }
+}

@@ -3743,3 +3743,59 @@ details > p {
     animation: none;
   }
 }
+
+/* ── Confianza de compra y legibilidad del checkout ─────────── */
+.hero-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #c9c9cd;
+  font-size: 13px;
+}
+.hero-perks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hero-perks svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.checkout-form .delivery-options strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.checkout-form .delivery-options small {
+  font-size: 12px;
+}
+.checkout-form .delivery-options b {
+  font-size: 12px;
+}
+.checkout-form legend {
+  font-size: 14px;
+}
+.checkout-form .checkout-note,
+.checkout-form .consent span {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.checkout-form .checkout-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.checkout-form .checkout-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+@media (max-width: 760px) {
+  .hero-perks {
+    grid-column: 1 / -1;
+    margin-top: 20px;
+    gap: 8px 16px;
+    font-size: 12px;
+  }
+}
