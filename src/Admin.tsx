@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "./api";
 import { CameraScanner, useScannerKeys } from "./Scanner";
+import ExcelSync from "./ExcelSync";
 import { Cover, Empty, Loading, Logo, Modal } from "./components";
 import {
   IMPORT_BATCH_SIZE,
@@ -732,13 +733,15 @@ function Inventory({
         <button
           className="button outline small"
           onClick={() => setImportOpen(true)}
+          title="Para planillas exportadas desde este panel"
         >
-          <Upload size={16} /> Actualizar CSV
+          <Upload size={16} /> CSV avanzado
         </button>
         <button className="button red small" onClick={() => setCreate(true)}>
           <Plus size={16} /> Nuevo disco
         </button>
       </PageHeader>
+      <ExcelSync onDone={changed} />
       <div className="admin-search">
         <Search size={18} />
         <input

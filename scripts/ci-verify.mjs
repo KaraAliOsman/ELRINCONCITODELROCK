@@ -101,6 +101,15 @@ try {
     child.once("exit", resolve);
   });
   if (payments !== 0) process.exitCode = payments || 1;
+  const excel = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/test-excel-sync.mjs"], {
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  if (excel !== 0) process.exitCode = excel || 1;
 } finally {
   server.kill("SIGTERM");
   await logWrite.catch(() => {});
