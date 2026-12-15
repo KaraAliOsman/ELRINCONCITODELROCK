@@ -78,6 +78,17 @@ El flujo de lector se verificó simulando sus teclas en el navegador. Los códig
 
 ## Productos y Excel
 
+**Lo más simple: soltar el Excel.** En **Inventario**, arrastra tu archivo de stock (`.xlsx`, el mismo con las hojas VINILOS / CDS) a **Actualizar con tu Excel de stock**. Antes de cambiar nada verás cuántos precios y cantidades cambian, qué discos son nuevos y cuáles pasan a agotados, con el detalle de cada uno. Pulsa **Aplicar cambios** y listo.
+
+- Los discos se reconocen por artista + álbum + formato: puedes reordenar, insertar o borrar filas.
+- La cantidad del Excel es lo que hay en la tienda; lo apartado en pedidos web se descuenta solo.
+- Un disco que ya no está en el Excel queda **agotado** (no se borra, se conserva su historial). Los discos creados desde el panel no se tocan.
+- Las filas con precio o cantidad inválidos se listan y no se usan. La hoja de cuentas se ignora y no sale del computador.
+- Subir el mismo Excel dos veces no cambia nada. Si un disco se vende mientras aplicas, se omite y se avisa: vuelve a subir el Excel.
+- Usa `.xlsx`. Un `.xls` antiguo se guarda como `.xlsx` desde Excel (Archivo → Guardar como).
+
+**Opción avanzada (CSV):** sigue disponible para quien prefiera exportar e importar la planilla del panel.
+
 En **Inventario** se pueden crear o editar discos, precio, unidades, descripción, destacados, visibilidad e imagen. Un cambio concurrente de stock bloquea una edición antigua para impedir que sobrescriba una venta.
 
 Para actualizar con Excel:
