@@ -1,12 +1,18 @@
 import {
+  formatLabel,
   normal,
   IMPORT_BATCH_SIZE,
   type Product,
   type StoreSettings,
 } from "../src/types";
 import { timingSafeEqual } from "node:crypto";
+import { notifyOwner } from "./order-email";
 
-type AppEnv = Env & { ADMIN_PASSWORD: string; SESSION_SECRET: string };
+type AppEnv = Env & {
+  ADMIN_PASSWORD: string;
+  SESSION_SECRET: string;
+  OWNER_EMAIL?: string;
+};
 class HttpError extends Error {
   constructor(
     public status: number,
@@ -289,6 +295,7 @@ async function createOrder(
   env: AppEnv,
   b: Record<string, unknown>,
   pos = false,
+  ctx?: ExecutionContext,
 ) {
   await expireReservations(env);
   const cfg = await settings(env);
@@ -461,6 +468,35 @@ async function createOrder(
       items: items.size,
     }),
   );
+  // Owner notification: only for new web orders, after they are stored.
+  // Idempotent repeats return earlier and never reach this point.
+  // Local tests have no OWNER_EMAIL, so there the e-mail is skipped and logged.
+  if (!pos && ctx)
+    ctx.waitUntil(
+      notifyOwner(env, {
+        code,
+        createdAt: new Date(),
+        expiresAt: expires,
+        customerName: name,
+        email,
+        phone,
+        delivery: String(delivery),
+        address,
+        city,
+        region,
+        notes: text(b.notes, 1000),
+        items: products.map((p) => ({
+          artist: p.artist,
+          title: p.title,
+          format: formatLabel(p),
+          quantity: items.get(p.id)!,
+          unitPrice: p.price,
+        })),
+        subtotal,
+        shipping,
+        adminUrl: new URL(req.url).origin + "/admin",
+      }),
+    );
   return json({ id, code, token }, 201);
 }
 async function orderDetails(id: string, env: AppEnv, admin = false) {
@@ -699,7 +735,7 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   }
   if (path === "/api/orders" && method === "POST") {
     await rateLimit(req, env, "orders", 10);
-    return createOrder(req, env, await body(req));
+    return createOrder(req, env, await body(req), false, ctx);
   }
   if (path.startsWith("/api/orders/") && method === "GET") {
     const id = path.slice(12),

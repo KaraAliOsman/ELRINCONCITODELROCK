@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { writeFile } from "node:fs/promises";
+import { writeFile, appendFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import crypto from "node:crypto";
 const probe = createServer();
 const port = await new Promise((resolve, reject) => {
@@ -29,8 +31,16 @@ const server = spawn(
   { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
 );
 let output = "";
-server.stdout.on("data", (d) => (output += d));
-server.stderr.on("data", (d) => (output += d));
+// Worker logs are kept in a file so the tests can check what the Worker logged.
+const workerLog = path.join(tmpdir(), `rinconcito-worker-${process.pid}.log`);
+await writeFile(workerLog, "");
+let logWrite = Promise.resolve();
+const capture = (d) => {
+  output += d;
+  logWrite = logWrite.then(() => appendFile(workerLog, d));
+};
+server.stdout.on("data", capture);
+server.stderr.on("data", capture);
 try {
   let ready = false;
   for (let i = 0; i < 60; i++) {
@@ -53,6 +63,7 @@ try {
         ...process.env,
         ADMIN_PASSWORD: password,
         TEST_URL: `http://127.0.0.1:${port}`,
+        TEST_WORKER_LOG: workerLog,
       },
       windowsHide: true,
     });
@@ -62,4 +73,6 @@ try {
   if (result !== 0) process.exitCode = result || 1;
 } finally {
   server.kill("SIGTERM");
+  await logWrite.catch(() => {});
+  await rm(workerLog, { force: true });
 }

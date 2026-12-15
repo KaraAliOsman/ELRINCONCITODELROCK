@@ -23,6 +23,12 @@
       "migrations_dir": "migrations",
     },
   ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": ["pedidos@el-rinconcito-del-rock.cl"],
+    },
+  ],
   "vars": {
     "STORE_NAME": "El Rinconcito del Rock",
     "INSTAGRAM_URL": "https://www.instagram.com/elrinconcitodelrock/",
