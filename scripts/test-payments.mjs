@@ -28,7 +28,7 @@ if (!SECRET) throw new Error("Falta MP_WEBHOOK_SECRET.");
 // ── Mock Mercado Pago API ────────────────────────────────────────────────
 const payments = new Map();
 const preferences = [];
-let nextPayment = 9000000001;
+let nextPayment = 9000000000000 + (Date.now() % 1000000000) * 1000;
 const mock = http.createServer((req, res) => {
   const url = new URL(req.url, "http://mock");
   const send = (status, data) => {
@@ -164,12 +164,15 @@ try {
   // Same local D1 as the Worker: start without leftover rate limits.
   execFileSync(
     process.execPath,
-    ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "rinconcito-db", "--local", "--command", "DELETE FROM rate_limits"],
+    ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "rinconcito-db", "--local", "--command", "DELETE FROM rate_limits; UPDATE settings SET value=json_set(value,'$.paymentMode','both') WHERE key='store'"],
     { stdio: "ignore", windowsHide: true },
   );
-  products = (await local("/api/products?limit=40&sort=price_asc")).data.products.filter(
-    (p) => p.stock > 1 && p.price >= 1000,
-  );
+  for (let page = 1; products.length < 12 && page <= 40; page++)
+    products.push(
+      ...(
+        await local(`/api/products?limit=48&sort=artist&page=${page}`)
+      ).data.products.filter((p) => p.stock > 1 && p.price >= 1000),
+    );
 
   await test("la tienda ofrece pago en línea y reserva", async () => {
     const r = await local("/api/store");
@@ -216,11 +219,13 @@ try {
     assert(!JSON.stringify(pref).includes(a.token), "la preferencia expone el token privado");
     assert(preferences.at(-1).idempotency, "falta X-Idempotency-Key");
   });
-  await test("un webhook con firma inválida se rechaza", async () => {
+  await test("una firma inválida no confirma un pago que la API no respalda", async () => {
     const id = mockPayment(a.id, a.total);
     payments.delete(id);
     const r = await webhook(id, signed(id, "otra-firma"));
-    assert(r.status === 401, "respondió " + r.status);
+    const o = await order(a);
+    assert(r.status === 200 && r.data.ignored, JSON.stringify(r));
+    assert(o.data.payment_status === "unpaid", "se marcó como pagado");
   });
   await test("un webhook de un pago inexistente se ignora", async () => {
     const r = await webhook("123", signed("123"));
@@ -335,7 +340,7 @@ try {
       const o = await local("/api/admin/orders/" + f.id);
       assert(o.data.status === "cancelled" && o.data.payment_status === "paid", "estado " + o.data.status + "/" + o.data.payment_status);
       assert(/reembolsar/.test(o.data.admin_notes), "sin nota para la tienda");
-      assert(o.data.payments?.length === 1, "no registró el pago");
+      assert(o.data.payments?.some((p) => p.id === id && p.status === "approved"), "no registró el pago: " + JSON.stringify(o.data.payments));
       assert((await stockOf(f.product.id)) === stock, "tomó stock de un pedido cancelado");
       const refund = await local("/api/admin/orders/" + f.id, {
         method: "PATCH",

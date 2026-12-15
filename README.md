@@ -19,7 +19,8 @@ Tienda operativa de vinilos y CDs en Concepción. Diseño propio en blanco y neg
 - SEO por producto, sitemap, vistas móvil y escritorio, navegación por teclado y movimiento reducido.
 - Despliegue automático desde la rama `cuenta-nueva` (los pull requests hacia ella solo verifican), después de compilación y pruebas contra Worker + D1 locales. Después del despliegue se aplican referencias de imagen únicamente a fichas sin foto, sin cambiar existencias ni precios.
 
-El sitio **no cobra online** todavía. Registra reservas y permite confirmar pagos recibidos fuera del sitio. Dominio y proveedor de cobro online quedan por conectar.
+- **Cobro en línea con Mercado Pago Checkout Pro**: preferencia creada en el Worker, confirmación solo con el pago aprobado leído desde la API (monto exacto en CLP y `external_reference` del pedido), webhook con verificación de `x-signature`, conciliación al volver del checkout y por cron, avisos de pagos tardíos o con monto distinto, reembolsos. También se puede reservar y pagar en tienda. Ver [operación](docs/OPERACION.md#cobros-en-línea-con-mercado-pago).
+- Lector de códigos en todo el panel (USB/Bluetooth o cámara del celular), ficha rápida al escanear y vinculación de EAN/UPC desconocidos.
 
 ## Inventario inicial y datos comerciales
 
@@ -52,6 +53,8 @@ En otra terminal, `npm test` prueba el Worker de `http://127.0.0.1:8787`. Las pr
 ## Cloudflare y publicación
 
 Worker: `el-rinconcito-del-rock`. D1: `rinconcito-db`. Recursos y enlaces configurados en `wrangler.jsonc`.
+
+Secretos del Worker de pagos: `MP_ACCESS_TOKEN` (Access Token de producción de Mercado Pago) y `MP_WEBHOOK_SECRET` (firma secreta de Webhooks), cargados con `wrangler secret put`. Sin `MP_ACCESS_TOKEN` la tienda funciona solo con reservas.
 
 Secretos del Worker: `ADMIN_PASSWORD`, `SESSION_SECRET` y `OWNER_EMAIL` (destinatario del aviso de pedidos nuevos; el flujo de publicación lo copia desde el secreto de GitHub del mismo nombre), gestionados con `wrangler secret put`. Nunca son variables públicas de Vite. Rotar `SESSION_SECRET` cierra las sesiones existentes.
 
@@ -90,7 +93,7 @@ Exportar regularmente productos y pedidos desde el panel. Para un respaldo técn
 
 **Dominio:** `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` están configurados como Custom Domains en `wrangler.jsonc`; la zona debe estar activa en la misma cuenta de Cloudflare. El SEO construye URLs con el dominio de la solicitud; no requiere recompilar para actualizar canonical y sitemap.
 
-**Cobro online:** elegir proveedor y cuenta comercial, implementar inicio de pago en el Worker y webhook firmado, validar monto y CLP, y confirmar solo el pago acreditado. No marcar un pedido como pagado basándose en un retorno del navegador. Hay que coordinar la expiración de reservas y validar cancelaciones/reembolsos con ese proveedor antes de activar el cobro.
+**Cobro online:** activo con Mercado Pago (ver arriba). `npm run test:ci` incluye pruebas de pago de punta a punta contra una API de Mercado Pago simulada (`scripts/test-payments.mjs`).
 
 El setup oficial de Cloudflare instaló sus skills y registró el servidor MCP. Su OAuth no se completó en esta sesión; `codex mcp login cloudflare` permite autorizarlo cuando se necesite. La tienda y GitHub Actions ya operan con el token API y no dependen del MCP.
 

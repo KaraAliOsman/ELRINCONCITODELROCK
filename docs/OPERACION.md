@@ -45,6 +45,8 @@ Si un aviso no llega, revisar siempre **Pedidos** en el panel: es la fuente de v
 
 ## Códigos de barras y caja
 
+**Lo más simple:** conecta el lector USB/Bluetooth (modo teclado, sufijo Enter) y escanea en cualquier pantalla del panel, aunque el cursor no esté en un campo. Fuera de **Caja** se abre la ficha del disco con **Vender en caja**, **Editar precio / stock** y **Etiqueta**; dentro de **Caja** se suma directo a la venta. Sin lector, usa **Escanear disco** (arriba en el panel) o **Cámara** en Caja: la cámara del celular o notebook funciona como lector (pide permiso la primera vez; necesita buena luz). Si escaneas un EAN/UPC de fábrica que aún no está en el inventario, la ficha ofrece buscar el disco y **Vincular** el código en dos toques. Si el lector está configurado con otro idioma de teclado y escribe `'` en lugar de `-`, el sistema lo corrige solo.
+
 Todos los títulos tienen un código interno estable **Code 128**. Cada ejemplar del mismo producto usa el mismo código; ediciones diferentes conservan códigos diferentes. Los discos nuevos reciben uno automáticamente.
 
 **Preparar etiquetas:**
@@ -96,11 +98,33 @@ Se verificó **Freire 1119, Concepción**, en [Maps](https://maps.app.goo.gl/GPB
 
 [Instagram oficial](https://www.instagram.com/elrinconcitodelrock/) anuncia entregas en Concepción/alrededores y envíos a todo Chile. No apareció un WhatsApp ni correo comercial vigente verificable; no se publicó un teléfono de terceros de 2020. Instagram está activo como contacto. Un WhatsApp o correo comercial se agrega en **Configuración**, sin tocar código. Courier, costo y plazo se coordinan antes del pago porque no se encontraron condiciones públicas confirmadas.
 
-## Lo pendiente: dominio y cobro online
+## Cobros en línea con Mercado Pago
 
-**Dominio:** la tienda funciona en `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` (Custom Domains del Worker, declarados en `wrangler.jsonc`). Canonical y sitemap se construyen con el dominio usado.
+La tienda cobra en línea con **Mercado Pago Checkout Pro**: tarjetas de crédito, débito y saldo Mercado Pago. El cliente paga en la página de Mercado Pago; el sitio nunca recibe ni guarda datos de tarjetas.
 
-**Cobro online:** conectar el proveedor y la cuenta comercial que el negocio elija. La integración debe crear pagos en el servidor, verificar monto/CLP y procesar webhook firmado antes de confirmar. La reserva no realiza un cobro ni pide tarjetas. Mientras se integra, el panel permite registrar pagos recibidos fuera del sitio.
+**Cómo funciona para el cliente:** elige retiro o despacho y **Pagar ahora con Mercado Pago** (o **Reservar y pagar después**). Los discos quedan apartados 60 minutos mientras paga. Al aprobarse el pago vuelve a la tienda, ve **¡Pago recibido!** y el pedido pasa a **Confirmado**. Si el pago no se aprueba, puede reintentar desde el enlace de su pedido. Si no paga, los discos se liberan solos.
+
+**Cómo se confirma un pago:** solo cuando la API de Mercado Pago informa el pago **aprobado, en CLP, por el total exacto y para ese pedido**. El regreso del navegador nunca confirma nada. Mercado Pago avisa al instante (webhook) y, como respaldo, el sitio vuelve a consultar al regresar el cliente y cada 15 minutos.
+
+**Qué hace la tienda:**
+
+1. Llega un correo **"Pedido pagado RDR-…"** y el pedido aparece en **Pedidos** como **PAGADO · MERCADO PAGO**. No hace falta marcar el pago a mano.
+2. Preparar los discos y seguir como siempre: **Listo para retiro** o **Enviado** → **Entregado**.
+3. Despacho con costo "a coordinar": el cliente pagó solo los discos. Acordar y cobrar el despacho aparte, y anotarlo en el pedido.
+
+**Reembolsos:** en tu cuenta de Mercado Pago → **Actividad** → la operación → **Devolver dinero**. El pedido se marca **Reembolsado** automáticamente; después cancélalo en el panel para devolver los discos al stock.
+
+**Casos que el panel avisa en las notas del pedido:** un pago aprobado por un monto distinto (no se confirma el pedido) o un pago que llega después de vencer la reserva (los discos ya se liberaron: confirmar stock con el cliente o devolver el dinero). En ambos casos también llega un correo.
+
+**Modo de pago:** en **Configuración → Cómo pagan los clientes de la web** se elige *Mercado Pago o reservar*, *Solo Mercado Pago* o *Solo reservas* (apaga el cobro en línea sin tocar código).
+
+**Credenciales:** el Worker usa los secretos `MP_ACCESS_TOKEN` (Access Token de **producción** de la aplicación de Mercado Pago) y `MP_WEBHOOK_SECRET` (la *firma secreta* de Webhooks). Se guardan con `npx wrangler secret put MP_ACCESS_TOKEN` y `npx wrangler secret put MP_WEBHOOK_SECRET`; nunca en el código. Si se regeneran en Mercado Pago, hay que actualizarlos aquí. En el panel de Mercado Pago → Webhooks, la URL de producción debe ser `https://el-rinconcito-del-rock.cl/api/payments/mercadopago/webhook` con el evento **Pagos**.
+
+**Probar sin cobrar:** usar las credenciales de **prueba** en un entorno local (`.dev.vars`) y pagar en el checkout iniciando sesión con la **cuenta de prueba compradora** (Mercado Pago → Tus integraciones → Cuentas de prueba) y una tarjeta de prueba de Mercado Pago (titular `APRO` aprueba, `OTHE` rechaza). Mercado Pago no permite pagar a una cuenta de prueba sin iniciar sesión como comprador de prueba.
+
+## Dominio
+
+La tienda funciona en `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` (Custom Domains del Worker, declarados en `wrangler.jsonc`). Canonical y sitemap se construyen con el dominio usado.
 
 ## Respaldos y mantenimiento
 

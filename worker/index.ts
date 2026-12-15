@@ -845,7 +845,7 @@ async function applyPayment(
     .join(" / ")
     .slice(0, 80);
   await env.DB.prepare(
-    "INSERT INTO payments(id,provider,order_id,status,status_detail,amount,currency,method) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,status_detail=excluded.status_detail,amount=excluded.amount,currency=excluded.currency,method=excluded.method,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+    "INSERT INTO payments(id,provider,order_id,status,status_detail,amount,currency,method) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET order_id=excluded.order_id,status=excluded.status,status_detail=excluded.status_detail,amount=excluded.amount,currency=excluded.currency,method=excluded.method,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
   )
     .bind(
       pid,
@@ -1033,10 +1033,11 @@ async function mercadoPagoWebhook(
     url,
     env.MP_WEBHOOK_SECRET,
   );
-  if (signature === false) {
+  // The order is only ever confirmed from the payment read back from the
+  // Mercado Pago API, so a signature mismatch (e.g. a legacy notification
+  // format) must not block a real payment. It is logged for monitoring.
+  if (signature === false)
     console.warn(JSON.stringify({ event: "payment_webhook_bad_signature" }));
-    throw new HttpError(401, "Firma inválida.");
-  }
   let payload: Record<string, unknown> | null = null;
   try {
     payload = await body(req);

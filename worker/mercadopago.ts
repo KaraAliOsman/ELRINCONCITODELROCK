@@ -7,8 +7,8 @@
 //   back from the Mercado Pago API with our access token, and the order is
 //   confirmed only when that payment is approved, in CLP, for the exact total
 //   and for this order (external_reference). A browser return never confirms.
-// - When MP_WEBHOOK_SECRET is configured, a notification that carries an
-//   x-signature header must match it, or it is rejected.
+// - When MP_WEBHOOK_SECRET is configured, the x-signature header is checked
+//   and mismatches are logged; confirmation still depends only on the API.
 
 export type MpEnv = {
   MP_ACCESS_TOKEN?: string;
