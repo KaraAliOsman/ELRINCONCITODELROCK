@@ -1264,7 +1264,13 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
     if (path === "/api/admin/products" && method === "GET")
       return listProducts(url, env, true);
     if (path === "/api/admin/barcodes" && method === "GET") {
-      const code = url.searchParams.get("code")?.trim() || "";
+      let code = url.searchParams.get("code")?.trim() || "";
+      // Readers on a Spanish keyboard layout can type "-" as "'" or "?".
+      if (/^rdr/i.test(code))
+        code = code
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .replace(/^RDR-?/, "RDR-");
       if (!code || code.length > 80)
         throw new HttpError(400, "Escanea o escribe un código válido.");
       const p = await env.DB.prepare(

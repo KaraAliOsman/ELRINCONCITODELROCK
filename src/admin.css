@@ -2697,3 +2697,224 @@ td > small {
   color: var(--faded);
   line-height: 1.5;
 }
+
+/* ── Escáner: cámara y ficha rápida ────────────────────────── */
+.scan-launch {
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 14px;
+}
+.scanner-box .button.camera-button {
+  width: auto;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 16px;
+  height: 46px;
+  white-space: nowrap;
+}
+.camera-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #0d0d0e;
+  color: #f4f4f1;
+}
+.camera-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  padding-top: max(14px, env(safe-area-inset-top));
+}
+.camera-top strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.camera-top .icon-button {
+  color: inherit;
+  width: 44px;
+  height: 44px;
+}
+.camera-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.camera-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera-frame {
+  position: absolute;
+  width: min(78vw, 460px);
+  aspect-ratio: 2.4;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  border-radius: 10px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+}
+.camera-frame::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 2px;
+  background: #e5484d;
+  box-shadow: 0 0 12px #e5484d;
+  animation: scan-line 1.6s ease-in-out infinite alternate;
+}
+@keyframes scan-line {
+  from {
+    transform: translateY(-38px);
+  }
+  to {
+    transform: translateY(38px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .camera-frame::after {
+    animation: none;
+  }
+}
+.camera-hint,
+.camera-error {
+  margin: 0;
+  padding: 16px 20px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.camera-view .camera-hint,
+.camera-view .camera-error {
+  position: absolute;
+  max-width: 420px;
+}
+.camera-error {
+  color: #ffb4a8;
+}
+.quick-scan {
+  display: grid;
+  gap: 18px;
+  width: min(520px, 100%);
+  min-width: 0;
+}
+.quick-scan-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--faded);
+  font-size: 13px;
+}
+.quick-scan-product {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 18px;
+  align-items: center;
+}
+.quick-scan-cover {
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface, #f1f2f3);
+}
+.quick-scan-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.quick-scan-product > div:last-child {
+  display: grid;
+  gap: 4px;
+}
+.quick-scan-product span {
+  color: var(--faded);
+  font-size: 13px;
+}
+.quick-scan-product strong {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.quick-scan-product small {
+  color: var(--faded);
+}
+.quick-scan-product b {
+  font-size: 22px;
+  margin-top: 6px;
+}
+.quick-scan-product em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+}
+.quick-scan-product em.in {
+  color: var(--green);
+}
+.quick-scan-product em.out {
+  color: #b4231b;
+}
+.quick-scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.quick-scan-actions .button {
+  gap: 8px;
+}
+.quick-scan-missing {
+  display: grid;
+  gap: 12px;
+}
+.quick-scan-missing p {
+  margin: 0;
+  color: var(--faded);
+  line-height: 1.5;
+}
+.quick-scan-results {
+  display: grid;
+  gap: 6px;
+}
+.quick-scan-results button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.quick-scan-results button:hover {
+  border-color: var(--ink);
+}
+.quick-scan-results small {
+  display: block;
+  color: var(--faded);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.quick-scan-results b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .quick-scan-product {
+    grid-template-columns: 88px 1fr;
+  }
+  .quick-scan-actions .button {
+    flex: 1 1 100%;
+  }
+}

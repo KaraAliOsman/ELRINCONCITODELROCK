@@ -24,8 +24,10 @@ import {
   ChevronRight,
   Mail,
   Printer,
+  ScanLine,
 } from "lucide-react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { CameraScanner, useScannerKeys } from "./Scanner";
 import { Cover, Empty, Loading, Logo, Modal } from "./components";
 import {
   IMPORT_BATCH_SIZE,
@@ -89,6 +91,15 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
     [revision, setRevision] = useState(0),
     [notice, setNotice] = useState("");
   const [summary, setSummary] = useState<DashboardData | null>(null);
+  // Barcode reader: a scan outside the register opens the disc; "Vender"
+  // sends the code to the register.
+  const [scanCode, setScanCode] = useState<string | null>(null),
+    [camera, setCamera] = useState(false),
+    [saleQueue, setSaleQueue] = useState<string[]>([]);
+  useScannerKeys(
+    (code) => setScanCode(code),
+    !!logged && tab !== "sales" && !camera && scanCode === null,
+  );
   useEffect(() => {
     document.title = "Administración · El Rinconcito del Rock";
     api("/api/admin/session")
@@ -228,6 +239,15 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
         <header className="admin-header">
           <span className="eyebrow">El Rinconcito del Rock</span>
           <div>
+            {tab !== "sales" && (
+              <button
+                className="button small outline scan-launch"
+                onClick={() => setCamera(true)}
+                title="También puedes usar el lector USB en cualquier pantalla del panel"
+              >
+                <ScanLine size={17} /> Escanear disco
+              </button>
+            )}
             <span className="admin-online">
               <i /> SESIÓN PRIVADA
             </span>
@@ -261,7 +281,11 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
           ) : tab === "orders" ? (
             <Orders revision={revision} changed={changed} />
           ) : tab === "sales" ? (
-            <PointOfSale changed={changed} />
+            <PointOfSale
+              changed={changed}
+              incoming={saleQueue}
+              onIncomingUsed={() => setSaleQueue([])}
+            />
           ) : tab === "requests" ? (
             <Requests revision={revision} changed={changed} />
           ) : (
@@ -269,7 +293,238 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
           )}
         </div>
       </div>
+      {camera && (
+        <CameraScanner
+          title="Escanear un disco"
+          onScan={(code) => setScanCode(code)}
+          onClose={() => setCamera(false)}
+        />
+      )}
+      {scanCode !== null && (
+        <QuickScan
+          code={scanCode}
+          onClose={() => setScanCode(null)}
+          onSell={(code) => {
+            setSaleQueue((q) => [...q, code]);
+            setScanCode(null);
+            setTab("sales");
+          }}
+          changed={changed}
+        />
+      )}
     </div>
+  );
+}
+const isRetailCode = (code: string) => /^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code);
+/** What the reader found: the disc, or how to link an unknown code. */
+function QuickScan({
+  code,
+  onClose,
+  onSell,
+  changed,
+}: {
+  code: string;
+  onClose: () => void;
+  onSell: (code: string) => void;
+  changed: (s: string) => void;
+}) {
+  const [product, setProduct] = useState<Product | null>(null),
+    [missing, setMissing] = useState(false),
+    [error, setError] = useState(""),
+    [mode, setMode] = useState<"view" | "edit" | "labels">("view"),
+    [q, setQ] = useState(""),
+    [results, setResults] = useState<Product[]>([]),
+    [linking, setLinking] = useState("");
+  useEffect(() => {
+    setProduct(null);
+    setMissing(false);
+    setError("");
+    setMode("view");
+    api<Product>("/api/admin/barcodes?code=" + encodeURIComponent(code))
+      .then(setProduct)
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) setMissing(true);
+        else setError((e as Error).message);
+      });
+  }, [code]);
+  useEffect(() => {
+    if (!missing || q.trim().length < 2) {
+      setResults([]);
+      return;
+    }
+    const ac = new AbortController();
+    const t = setTimeout(() => {
+      api<{ products: Product[] }>(
+        "/api/admin/products?limit=6&q=" + encodeURIComponent(q),
+        { signal: ac.signal },
+      )
+        .then((r) => setResults(r.products))
+        .catch(() => {});
+    }, 200);
+    return () => {
+      clearTimeout(t);
+      ac.abort();
+    };
+  }, [q, missing]);
+  async function link(p: Product) {
+    setLinking(p.id);
+    setError("");
+    try {
+      await api("/api/admin/products/" + p.id, {
+        method: "PATCH",
+        body: JSON.stringify({
+          artist: p.artist,
+          title: p.title,
+          price: p.price,
+          stock: p.stock,
+          image: p.image,
+          description: p.description,
+          featured: !!p.featured,
+          active: !!p.active,
+          category: p.category,
+          version: p.version,
+          retail_barcode: code,
+        }),
+      });
+      changed(`Código ${code} vinculado a ${displayTitle(p.title)}.`);
+      setMissing(false);
+      setProduct(
+        await api<Product>(
+          "/api/admin/barcodes?code=" + encodeURIComponent(code),
+        ),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLinking("");
+    }
+  }
+  return (
+    <Modal
+      title={
+        mode === "edit"
+          ? "Editar disco"
+          : mode === "labels"
+            ? "Imprimir etiqueta"
+            : "Disco escaneado"
+      }
+      onClose={onClose}
+      wide={mode !== "view"}
+    >
+      {mode === "edit" && product ? (
+        <ProductEditor
+          p={product}
+          onSave={() => {
+            changed("Disco guardado. Inventario actualizado.");
+            onClose();
+          }}
+        />
+      ) : mode === "labels" && product ? (
+        <BarcodeLabels products={[product]} />
+      ) : (
+        <div className="quick-scan">
+          <p className="quick-scan-code">
+            <ScanLine size={16} /> <code>{code}</code>
+          </p>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          {product ? (
+            <>
+              <div className="quick-scan-product">
+                <div className="quick-scan-cover">
+                  <Cover p={product} eager />
+                </div>
+                <div>
+                  <span>{displayTitle(product.artist)}</span>
+                  <strong>{displayTitle(product.title)}</strong>
+                  <small>
+                    {product.format === "cd" ? "CD" : "Vinilo"} ·{" "}
+                    {product.content}
+                  </small>
+                  <b>{money(product.price)}</b>
+                  <em className={product.stock > 0 ? "in" : "out"}>
+                    {product.stock > 0
+                      ? `${product.stock} en stock`
+                      : "Agotado"}
+                    {!product.active && " · oculto en la web"}
+                  </em>
+                </div>
+              </div>
+              <div className="quick-scan-actions">
+                <button
+                  className="button red"
+                  disabled={product.stock < 1 || !product.active}
+                  onClick={() => onSell(code)}
+                >
+                  <Store size={17} /> Vender en caja
+                </button>
+                <button className="button outline" onClick={() => setMode("edit")}>
+                  Editar precio / stock
+                </button>
+                <button
+                  className="button outline"
+                  onClick={() => setMode("labels")}
+                >
+                  <Printer size={17} /> Etiqueta
+                </button>
+              </div>
+            </>
+          ) : missing ? (
+            <div className="quick-scan-missing">
+              <strong>Este código todavía no está en el inventario.</strong>
+              {isRetailCode(code) ? (
+                <>
+                  <p>
+                    Es un código de fábrica (EAN/UPC). Busca el disco y
+                    vincúlalo: la próxima vez se reconocerá solo.
+                  </p>
+                  <label className="admin-search">
+                    <Search size={18} />
+                    <input
+                      autoFocus
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder="Artista o álbum…"
+                      aria-label="Buscar disco para vincular"
+                    />
+                  </label>
+                  <div className="quick-scan-results">
+                    {results.map((p) => (
+                      <button
+                        key={p.id}
+                        disabled={!!linking}
+                        onClick={() => void link(p)}
+                      >
+                        <span>
+                          <strong>{displayTitle(p.artist)}</strong>{" "}
+                          {displayTitle(p.title)}
+                          <small>
+                            {p.format === "cd" ? "CD" : "Vinilo"} ·{" "}
+                            {money(p.price)} · {p.stock} en stock
+                            {p.retail_barcode && " · ya tiene código"}
+                          </small>
+                        </span>
+                        <b>{linking === p.id ? "Vinculando…" : "Vincular"}</b>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p>
+                  No corresponde a una etiqueta de la tienda ni a un EAN/UPC
+                  válido. Revisa la etiqueta o escríbelo a mano.
+                </p>
+              )}
+            </div>
+          ) : (
+            !error && <Loading />
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }
 function PageHeader({
