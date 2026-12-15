@@ -1,4 +1,5 @@
 import {
+  displayTitle,
   formatLabel,
   normal,
   IMPORT_BATCH_SIZE,
@@ -6,7 +7,19 @@ import {
   type StoreSettings,
 } from "../src/types";
 import { timingSafeEqual } from "node:crypto";
+import {
+  cleanPath,
+  crawlLinks,
+  escapeHtml,
+  headTags,
+  pageSeo,
+  robotsTxt,
+  sitemapXml,
+  storeSchema,
+  wwwRedirect,
+} from "./seo";
 import { notifyOwner } from "./order-email";
+import { SPOTLIGHT_IDS } from "../src/seo";
 import {
   MpError,
   checkSignature,
@@ -244,7 +257,7 @@ async function expireReservations(env: AppEnv) {
     `UPDATE orders SET status='expired',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND payment_status='unpaid' AND ((payment_method='reservation' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (payment_method='mercadopago' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','${ONLINE_GRACE}')))`,
   ).run();
 }
-async function listProducts(url: URL, env: AppEnv, admin = false) {
+async function queryProducts(url: URL, env: AppEnv, admin = false) {
   const clauses = admin ? ["1=1"] : ["active=1"];
   const bindings: (string | number)[] = [];
   const rawQuery = (url.searchParams.get("q") || "").trim().slice(0, 150);
@@ -307,12 +320,15 @@ async function listProducts(url: URL, env: AppEnv, admin = false) {
       `SELECT COUNT(*) AS total FROM products WHERE ${where}`,
     ).bind(...bindings),
   ]);
-  return json({
-    products: rows.results,
+  return {
+    products: rows.results as unknown as Product[],
     total: (count.results[0] as { total: number }).total,
     page,
     limit,
-  });
+  };
+}
+async function listProducts(url: URL, env: AppEnv, admin = false) {
+  return json(await queryProducts(url, env, admin));
 }
 async function createOrder(
   req: Request,
@@ -1602,45 +1618,39 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   }
   throw new HttpError(404, "Recurso no encontrado.");
 }
-const escapeHtml = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
+function siteUrl(env: AppEnv) {
+  return (env.SITE_ORIGIN || "https://el-rinconcito-del-rock.cl").replace(
+    /\/+$/,
+    "",
   );
+}
+async function ssrCategories(env: AppEnv) {
+  const { results } = await env.DB.prepare(
+    "SELECT category,COUNT(*) AS n FROM products WHERE active=1 AND stock>0 AND category<>'' GROUP BY category ORDER BY n DESC,category ASC LIMIT 12",
+  ).all<{ category: string }>();
+  return results.map((r) => r.category);
+}
 async function page(req: Request, env: AppEnv) {
   const url = new URL(req.url),
-    path = url.pathname;
+    path = url.pathname,
+    site = siteUrl(env);
   if (path === "/robots.txt")
-    return new Response(
-      `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /pedido/\nSitemap: ${url.origin}/sitemap.xml`,
-      { headers: { "Content-Type": "text/plain" } },
-    );
+    return new Response(robotsTxt(site), {
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8",
+        "Cache-Control": "public,max-age=3600",
+      },
+    });
   if (path === "/sitemap.xml") {
     const { results } = await env.DB.prepare(
-      "SELECT slug,updated_at FROM products WHERE active=1 AND stock>0",
+      "SELECT slug,updated_at FROM products WHERE active=1 AND stock>0 ORDER BY slug",
     ).all<{ slug: string; updated_at: string }>();
-    return new Response(
-      '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-        ["/", "/tienda", "/nosotros", "/ayuda"]
-          .map((p) => `<url><loc>${escapeHtml(url.origin + p)}</loc></url>`)
-          .join("") +
-        results
-          .map(
-            (p) =>
-              `<url><loc>${escapeHtml(url.origin + "/disco/" + p.slug)}</loc><lastmod>${p.updated_at.slice(0, 10)}</lastmod></url>`,
-          )
-          .join("") +
-        "</urlset>",
-      {
-        headers: {
-          "Content-Type": "application/xml",
-          "Cache-Control": "public,max-age=3600",
-        },
+    return new Response(sitemapXml(site, results), {
+      headers: {
+        "Content-Type": "application/xml;charset=utf-8",
+        "Cache-Control": "public,max-age=3600",
       },
-    );
+    });
   }
   if (/\.[a-z0-9]{2,6}$/i.test(path)) return env.ASSETS.fetch(req);
   if (
@@ -1649,37 +1659,36 @@ async function page(req: Request, env: AppEnv) {
     )
   )
     return new Response("Página no encontrada", { status: 404 });
+  const clean = cleanPath(path);
   const index = await env.ASSETS.fetch(new Request(new URL("/", url), req));
   let html = await index.text();
-  let title = "El Rinconcito del Rock · Vinilos y CDs en Concepción";
-  let description =
-    "Encuentra tu próximo disco. Vinilos y CDs, rock chileno e internacional. Visítanos en Freire 1119, Concepción. Envíos a todo Chile.";
-  let schema: unknown = {
-    "@context": "https://schema.org",
-    "@type": "MusicStore",
-    name: env.STORE_NAME,
-    url: url.origin,
-    image: url.origin + "/assets/logo.jpg",
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Freire 1119",
-      addressLocality: "Concepción",
-      addressRegion: "Biobío",
-      addressCountry: "CL",
-    },
-    sameAs: [env.INSTAGRAM_URL],
-  };
-  let image = url.origin + "/social-cover.png";
-  if (path.startsWith("/disco/")) {
-    const p = await env.DB.prepare(
+  let product: Product | null = null;
+  if (clean.startsWith("/disco/")) {
+    product = await env.DB.prepare(
       `SELECT ${publicColumns} FROM products WHERE slug=? AND active=1`,
     )
-      .bind(path.slice(7))
+      .bind(clean.slice(7))
       .first<Product>();
-    if (!p) return new Response("Disco no encontrado", { status: 404 });
-    title = p.artist + " — " + p.title + " · El Rinconcito del Rock";
-    description = `${p.title} de ${p.artist}, ${p.content}. $${p.price.toLocaleString("es-CL")} CLP. ${p.stock > 0 ? "Disponible" : "Agotado"}. Retiro en Concepción y envíos a Chile.`;
-    if (p.image) image = new URL(p.image, url.origin).href;
+    if (!product) return new Response("Disco no encontrado", { status: 404 });
+  }
+  const seo = pageSeo(site, url, product);
+  let image = site + "/social-cover.png",
+    preload = "",
+    heading = "El Rinconcito del Rock",
+    content = "",
+    links = "";
+  let schema: unknown = storeSchema(site, {
+    name: env.STORE_NAME,
+    instagram: env.INSTAGRAM_URL,
+  });
+  const publicPage = !seo.robots || seo.robots === "noindex,follow";
+  if (product) {
+    const p = product;
+    if (p.image) {
+      image = new URL(p.image, site).href;
+      preload = p.image;
+    }
+    heading = displayTitle(p.artist) + " – " + displayTitle(p.title);
     schema = {
       "@context": "https://schema.org",
       "@type": "Product",
@@ -1687,54 +1696,93 @@ async function page(req: Request, env: AppEnv) {
       brand: { "@type": "Brand", name: p.artist },
       sku: p.id,
       image: p.image ? [image] : undefined,
-      description,
+      description: seo.description,
       offers: {
         "@type": "Offer",
         priceCurrency: "CLP",
         price: p.price,
         availability:
           "https://schema.org/" + (p.stock > 0 ? "InStock" : "OutOfStock"),
-        url: url.origin + path,
+        url: seo.canonical,
       },
     };
-    html = html.replace(
-      "<!--ssr-content-->",
-      `<article class="ssr-product"><h1>${escapeHtml(p.artist)} — ${escapeHtml(p.title)}</h1><p>${escapeHtml(description)}</p></article>`,
-    );
+    content = `<article class="ssr-product"><p>${escapeHtml(seo.description)}</p><p><a href="/tienda">Ver todo el catálogo</a></p></article>`;
+    links = crawlLinks({
+      heading: "",
+      products: [],
+      categories: await ssrCategories(env),
+    });
+  } else if (clean === "/" || clean === "/tienda") {
+    try {
+      const home = clean === "/";
+      const query = new URLSearchParams(home ? "" : url.search);
+      if (home) {
+        query.set("sort", "featured");
+        query.set("available", "1");
+        query.set("limit", "8");
+      } else query.delete("limit");
+      const [list, categories] = await Promise.all([
+        queryProducts(new URL("/api/products?" + query, url), env),
+        ssrCategories(env),
+      ]);
+      const first = home
+        ? SPOTLIGHT_IDS.map((id) =>
+            list.products.find((p) => p.id === id),
+          ).find((p) => p?.image) || list.products.find((p) => p.image)
+        : list.products[0];
+      if (first?.image) preload = first.image;
+      const pages = Math.ceil(list.total / list.limit);
+      const pageLink = (n: number) => {
+        const q = new URLSearchParams(url.search);
+        if (n > 1) q.set("page", String(n));
+        else q.delete("page");
+        const s = q.toString();
+        return "/tienda" + (s ? "?" + s : "");
+      };
+      if (!home) heading = "Catálogo de vinilos y CDs";
+      links = crawlLinks({
+        heading: home ? "Discos destacados" : "Discos en esta página",
+        products: list.products,
+        categories,
+        next: !home && list.page < pages ? pageLink(list.page + 1) : undefined,
+        previous: !home && list.page > 1 ? pageLink(list.page - 1) : undefined,
+      });
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+    }
+  } else if (clean !== "/") {
+    heading = seo.title.split(" | ")[0];
   }
-  if (path === "/tienda")
-    title = "Catálogo de vinilos y CDs · El Rinconcito del Rock";
-  if (path === "/nosotros") title = "La tienda · El Rinconcito del Rock";
-  if (
-    path.startsWith("/admin") ||
-    path.startsWith("/pedido/") ||
-    path === "/favoritos"
-  )
+  if (!publicPage) heading = "El Rinconcito del Rock";
+  html = html
+    .replace(
+      "<title>El Rinconcito del Rock</title>",
+      `<title>${escapeHtml(seo.title)}</title>`,
+    )
+    .replace("<!--seo-->", headTags(seo, image, schema, preload))
+    .replace(
+      "<h1>El Rinconcito del Rock</h1>",
+      `<h1>${escapeHtml(heading)}</h1>`,
+    )
+    .replace("<!--ssr-content-->", content)
+    .replace("<!--ssr-links-->", links);
+  if (seo.robots)
     html = html.replace(
       "<!--robots-->",
-      '<meta name="robots" content="noindex,nofollow">',
+      `<meta name="robots" content="${seo.robots}">`,
     );
-  return new Response(
-    html
-      .replace(
-        "<title>El Rinconcito del Rock</title>",
-        `<title>${escapeHtml(title)}</title>`,
-      )
-      .replace(
-        "<!--seo-->",
-        `<meta name="description" content="${escapeHtml(description)}"><link rel="canonical" href="${escapeHtml(url.origin + path)}"><meta property="og:type" content="website"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:image" content="${escapeHtml(image)}"><meta property="og:url" content="${escapeHtml(url.origin + path)}"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">${JSON.stringify(schema).replaceAll("<", "\\u003c")}</script>`,
-      ),
-    {
-      status: index.status,
-      headers: {
-        "Content-Type": "text/html;charset=utf-8",
-        "Cache-Control": "no-cache",
-      },
+  return new Response(html, {
+    status: index.status,
+    headers: {
+      "Content-Type": "text/html;charset=utf-8",
+      "Cache-Control": "no-cache",
     },
-  );
+  });
 }
 export default {
   async fetch(req, env, ctx) {
+    const redirect = wwwRedirect(new URL(req.url), req.method, siteUrl(env));
+    if (redirect) return redirect;
     let response: Response;
     try {
       response = new URL(req.url).pathname.startsWith("/api/")

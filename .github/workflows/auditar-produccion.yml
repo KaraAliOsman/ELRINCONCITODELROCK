@@ -35,7 +35,8 @@ jobs:
         run: node scripts/check-production-seo.mjs
       - name: Lighthouse móvil
         run: |
-          product=$(curl -sS https://el-rinconcito-del-rock.cl/sitemap.xml | grep -o 'https://[^<]*/disco/[^<]*' | sed -n 50p)
+          # Mismo disco en cada medición, para comparar antes y después.
+          product=https://el-rinconcito-del-rock.cl/disco/avantasia-moonglow-cd-cen-0093
           node scripts/lighthouse-summary.mjs --runs 3 \
             https://el-rinconcito-del-rock.cl/ \
             https://el-rinconcito-del-rock.cl/tienda \

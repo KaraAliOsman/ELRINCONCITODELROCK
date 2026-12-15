@@ -834,6 +834,166 @@ try {
   }
   ok("Web orders try the e-mail once; repeats and store sales do not");
   await change(mailOrder.value.id, { status: "cancelled" });
+  // SEO: one address, canonical URLs, robots.txt and sitemap.
+  const seoLib = await import("../worker/seo.ts");
+  const seoMeta = await import("../src/seo.ts");
+  const site = "https://el-rinconcito-del-rock.cl";
+  for (const [method, status] of [
+    ["GET", 301],
+    ["HEAD", 301],
+    ["POST", 308],
+    ["PUT", 308],
+    ["PATCH", 308],
+  ]) {
+    const r = seoLib.wwwRedirect(
+      new URL(
+        "https://www.el-rinconcito-del-rock.cl/tienda?format=vinilo&sort=price",
+      ),
+      method,
+      site,
+    );
+    assert.equal(r.status, status, method);
+    assert.equal(
+      r.headers.get("location"),
+      site + "/tienda?format=vinilo&sort=price",
+    );
+  }
+  assert.equal(
+    seoLib
+      .wwwRedirect(
+        new URL("https://www.el-rinconcito-del-rock.cl/"),
+        "GET",
+        site,
+      )
+      .headers.get("location"),
+    site + "/",
+  );
+  assert.equal(
+    seoLib.wwwRedirect(new URL(site + "/tienda"), "GET", site),
+    null,
+  );
+  assert.equal(
+    seoLib.wwwRedirect(
+      new URL(
+        "https://www.el-rinconcito-del-rock.cl/api/payments/mercadopago/webhook",
+      ),
+      "POST",
+      site,
+    ),
+    null,
+    "API calls on www (e.g. payment notifications) are not redirected",
+  );
+  assert.equal(
+    seoLib.wwwRedirect(new URL("https://otro.example.invalid/"), "GET", site),
+    null,
+  );
+  ok("www redirects permanently to the main address, keeping path and query");
+  const seoOf = (path) => seoLib.pageSeo(site, new URL(site + path));
+  assert.equal(seoOf("/").canonical, site + "/");
+  assert.equal(seoOf("/tienda/").canonical, site + "/tienda");
+  assert.equal(seoOf("/nosotros?utm_source=x").canonical, site + "/nosotros");
+  for (const query of [
+    "?format=vinilo",
+    "?q=bowie",
+    "?sort=price_asc",
+    "?page=2",
+  ]) {
+    const meta = seoOf("/tienda" + query);
+    assert.equal(meta.robots, "noindex,follow", query);
+    assert.equal(meta.canonical, null, query);
+  }
+  assert.equal(seoOf("/favoritos").robots, "noindex,nofollow");
+  const seenTitles = new Set(),
+    seenDescriptions = new Set();
+  for (const path of seoLib.PUBLIC_PAGES) {
+    const { title, description } = seoMeta.PAGE_META[path];
+    assert.ok(
+      title.length >= 45 && title.length <= 68,
+      `${path} title ${title.length}`,
+    );
+    assert.ok(
+      description.length >= 130 && description.length <= 160,
+      `${path} description ${description.length}`,
+    );
+    assert.ok(!seenTitles.has(title) && !seenDescriptions.has(description));
+    seenTitles.add(title);
+    seenDescriptions.add(description);
+  }
+  const longDisc = {
+    artist: "RED HOT CHILI PEPPERS",
+    title:
+      "THE RED HOT CHILI PEPPERS LIVE AT THE ROYAL ALBERT HALL DELUXE EDITION",
+    content: "2 CD",
+    price: 12990,
+    stock: 0,
+  };
+  assert.ok(seoMeta.productTitle(longDisc).length <= 68);
+  assert.ok(seoMeta.productDescription(longDisc).length <= 160);
+  assert.match(seoMeta.productDescription(longDisc), /\$12\.990\. Agotado/);
+  ok("Unique titles and descriptions; catalogue filters are noindex,follow");
+  const robots = await call("/robots.txt");
+  assert.equal(robots.status, 200);
+  assert.ok(robots.value.includes(`Sitemap: ${site}/sitemap.xml`));
+  assert.ok(!robots.value.includes("www."));
+  for (const path of ["/admin", "/api/", "/pedido/"])
+    assert.ok(robots.value.includes("Disallow: " + path));
+  const sitemap = await call("/sitemap.xml");
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.headers.get("content-type"), /xml/);
+  const locs = [...sitemap.value.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+    (m) => m[1],
+  );
+  for (const path of seoLib.PUBLIC_PAGES)
+    assert.ok(locs.includes(site + (path === "/" ? "/" : path)), path);
+  assert.ok(locs.every((u) => u.startsWith(site + "/") && !u.includes("?")));
+  assert.equal(new Set(locs).size, locs.length);
+  const seoDisc = await product("SITEMAP Y CANONICAL", 2);
+  const withDisc = await call("/sitemap.xml");
+  assert.match(
+    withDisc.value,
+    new RegExp(
+      `<loc>${site}/disco/${seoDisc.slug}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`,
+    ),
+  );
+  ok("robots.txt and sitemap.xml use only canonical addresses");
+  const pageHtml = async (path) => (await call(path)).value;
+  const tag = (html, re) => html.match(re)?.[1] ?? null;
+  const canonical = (html) => tag(html, /<link rel="canonical" href="([^"]+)"/);
+  const discPage = await pageHtml("/disco/" + seoDisc.slug);
+  assert.equal(canonical(discPage), `${site}/disco/${seoDisc.slug}`);
+  assert.equal(
+    tag(discPage, /<meta property="og:url" content="([^"]+)"/),
+    `${site}/disco/${seoDisc.slug}`,
+  );
+  assert.ok(
+    JSON.parse(
+      tag(discPage, /<script type="application\/ld\+json">(.*?)<\/script>/),
+    )["@type"] === "Product",
+  );
+  const home = await pageHtml("/");
+  assert.equal(canonical(home), site + "/");
+  assert.ok((home.match(/<a href="\/disco\/[a-z0-9-]+">/g) || []).length >= 4);
+  assert.ok(home.includes('<a href="/tienda?format=vinilo">'));
+  const graph = JSON.parse(
+    tag(home, /<script type="application\/ld\+json">(.*?)<\/script>/),
+  )["@graph"];
+  const store = graph.find((n) => n["@type"] === "MusicStore");
+  assert.equal(store.openingHoursSpecification.length, 2);
+  assert.equal(store.openingHoursSpecification[1].closes, "18:30");
+  assert.ok(!JSON.stringify(store).includes("Sunday"));
+  assert.equal(store.areaServed.name, "Chile");
+  assert.ok(graph.some((n) => n["@type"] === "WebSite" && n.name));
+  assert.ok(!/aggregateRating|review/i.test(JSON.stringify(graph)));
+  const catalogue = await pageHtml("/tienda");
+  assert.equal(canonical(catalogue), site + "/tienda");
+  assert.ok((catalogue.match(/<a href="\/disco\//g) || []).length >= 10);
+  assert.ok(catalogue.includes("Página siguiente"));
+  const filtered = await pageHtml("/tienda?format=vinilo&sort=price_asc");
+  assert.equal(canonical(filtered), null);
+  assert.match(filtered, /<meta name="robots" content="noindex,follow">/);
+  assert.equal(canonical(await pageHtml("/ayuda")), site + "/ayuda");
+  assert.match(await pageHtml("/favoritos"), /noindex,nofollow/);
+  ok("Pages carry canonical, crawlable links and store structured data");
   await call("/api/admin/logout", { method: "POST", data: {}, admin: true });
   cookie = "";
   assert.equal((await call("/api/admin/session", { admin: true })).status, 401);

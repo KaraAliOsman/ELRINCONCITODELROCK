@@ -70,8 +70,17 @@ try {
           ].includes(a.id),
       )
       .map((a) => `${a.id}${a.displayValue ? ` (${a.displayValue})` : ""}`);
+    const problems = ["errors-in-console", "inspector-issues"]
+      .flatMap((id) =>
+        (middle.audits[id]?.details?.items || []).map(
+          (item) =>
+            `${id}: ${String(item.description || item.issueType || item.source || "").slice(0, 160)} ${item.sourceLocation?.url || item.url || ""}`,
+        ),
+      )
+      .slice(0, 6);
     rows.push({
       url,
+      problems,
       performance: pick((r) => score(r, "performance")),
       seo: pick((r) => score(r, "seo")),
       accessibility: pick((r) => score(r, "accessibility")),
@@ -94,7 +103,7 @@ const s = (ms) => (ms / 1000).toFixed(1) + " s";
 console.log(`Lighthouse móvil (mediana de ${runs} ejecuciones)`);
 for (const r of rows) {
   console.log(
-    `\n${r.url}\n  Rendimiento ${r.performance} · SEO ${r.seo} · Accesibilidad ${r.accessibility} · Buenas prácticas ${r.bestPractices}\n  FCP ${s(r.fcp)} · LCP ${s(r.lcp)} · TBT ${Math.round(r.tbt)} ms · CLS ${r.cls.toFixed(3)} · Speed Index ${s(r.si)}\n  Elemento LCP: ${r.lcpElement.slice(0, 160)}\n  Por mejorar: ${r.weak.join(", ") || "nada destacado"}`,
+    `\n${r.url}\n  Rendimiento ${r.performance} · SEO ${r.seo} · Accesibilidad ${r.accessibility} · Buenas prácticas ${r.bestPractices}\n  FCP ${s(r.fcp)} · LCP ${s(r.lcp)} · TBT ${Math.round(r.tbt)} ms · CLS ${r.cls.toFixed(3)} · Speed Index ${s(r.si)}\n  Elemento LCP: ${r.lcpElement.slice(0, 160)}\n  Por mejorar: ${r.weak.join(", ") || "nada destacado"}${r.problems.length ? "\n  Detalle: " + r.problems.join("\n          ") : ""}`,
   );
 }
 console.log("\nLIGHTHOUSE_JSON " + JSON.stringify(rows));
