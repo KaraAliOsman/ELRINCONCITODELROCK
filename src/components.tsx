@@ -138,8 +138,9 @@ export function ProductCard({
   eager?: boolean;
 }) {
   return (
-    <article className="product-card">
+    <article className={`product-card is-${p.format}`}>
       <div className="product-art">
+        {p.format === "vinilo" && <Record className="card-record" />}
         <a
           className="art-button"
           href={"/disco/" + p.slug}
