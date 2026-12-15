@@ -189,12 +189,44 @@ async function hmacKey(secret: string) {
 async function digest(s: string) {
   return b64(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 }
+// Admin password chosen from the panel: PBKDF2-SHA256 with a random salt,
+// stored in settings. Until it is set, the ADMIN_PASSWORD secret is used.
+// `v` grows on every change and is embedded in sessions, so a change signs
+// out every other open session.
+type AdminAuth = { salt: string; hash: string; iter: number; v: number };
+const PBKDF2_ITER = 100000;
+async function adminAuth(env: AppEnv) {
+  const row = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='admin_auth'",
+  ).first<{ value: string }>();
+  return row ? (JSON.parse(row.value) as AdminAuth) : null;
+}
+async function pbkdf2(password: string, salt: Uint8Array<ArrayBuffer>, iter: number) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256),
+  );
+}
+async function passwordMatches(env: AppEnv, password: string) {
+  const auth = await adminAuth(env);
+  if (auth) {
+    const got = await pbkdf2(password, un64(auth.salt) as Uint8Array<ArrayBuffer>, auth.iter);
+    const want = un64(auth.hash);
+    return got.length === want.length && timingSafeEqual(got, want);
+  }
+  const [provided, expected] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(password)),
+    crypto.subtle.digest("SHA-256", enc.encode(env.ADMIN_PASSWORD || crypto.randomUUID())),
+  ]);
+  return !!env.ADMIN_PASSWORD && timingSafeEqual(new Uint8Array(provided), new Uint8Array(expected));
+}
 async function sessionToken(env: AppEnv) {
   const payload = b64(
     enc.encode(
       JSON.stringify({
         exp: Date.now() + 8 * 3600000,
         nonce: crypto.randomUUID(),
+        v: (await adminAuth(env))?.v || 0,
       }),
     ).buffer,
   );
@@ -223,7 +255,13 @@ async function authenticated(req: Request, env: AppEnv) {
         await hmacKey(env.SESSION_SECRET),
         un64(sig),
         enc.encode(payload),
-      )) && JSON.parse(new TextDecoder().decode(un64(payload))).exp > Date.now()
+      )) &&
+      (() => {
+        const data = JSON.parse(new TextDecoder().decode(un64(payload)));
+        return data.exp > Date.now() ? data : null;
+      })() !== null &&
+      (JSON.parse(new TextDecoder().decode(un64(payload))).v || 0) ===
+        ((await adminAuth(env))?.v || 0)
     );
   } catch {
     return false;
@@ -1232,18 +1270,7 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   if (path === "/api/admin/login" && method === "POST") {
     await rateLimit(req, env, "login", 8, 900);
     const b = await body(req);
-    const [provided, expected] = await Promise.all([
-      crypto.subtle.digest("SHA-256", enc.encode(text(b.password, 500))),
-      crypto.subtle.digest(
-        "SHA-256",
-        enc.encode(env.ADMIN_PASSWORD || crypto.randomUUID()),
-      ),
-    ]);
-    if (
-      !env.ADMIN_PASSWORD ||
-      !env.SESSION_SECRET ||
-      !timingSafeEqual(new Uint8Array(provided), new Uint8Array(expected))
-    )
+    if (!env.SESSION_SECRET || !(await passwordMatches(env, text(b.password, 500))))
       throw new HttpError(401, "La contraseña no es correcta.");
     return json({ ok: true }, 200, {
       "Set-Cookie": `rdr_session=${await sessionToken(env)}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=28800${url.protocol === "https:" ? "; Secure" : ""}`,
@@ -1257,6 +1284,34 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   if (path.startsWith("/api/admin/")) {
     await requireAdmin(req, env);
     if (path === "/api/admin/session") return json({ ok: true });
+    if (path === "/api/admin/password" && method === "POST") {
+      await rateLimit(req, env, "password", 8, 3600);
+      const b = await body(req);
+      if (!(await passwordMatches(env, text(b.current, 500))))
+        throw new HttpError(400, "La contraseña actual no es correcta.");
+      const next = typeof b.next === "string" ? b.next : "";
+      if (next.length < 10 || next.length > 200)
+        throw new HttpError(400, "La nueva contraseña debe tener entre 10 y 200 caracteres.");
+      if (next === b.current)
+        throw new HttpError(400, "La nueva contraseña debe ser distinta de la actual.");
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const auth: AdminAuth = {
+        salt: b64(salt.buffer),
+        hash: b64((await pbkdf2(next, salt, PBKDF2_ITER)).buffer as ArrayBuffer),
+        iter: PBKDF2_ITER,
+        v: ((await adminAuth(env))?.v || 0) + 1,
+      };
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO settings(key,value) VALUES('admin_auth',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ).bind(JSON.stringify(auth)),
+        env.DB.prepare("INSERT INTO audit_log(action,entity_id,detail) VALUES('admin_password_changed','admin','')"),
+      ]);
+      // Keep this session; every other one is now invalid.
+      return json({ ok: true }, 200, {
+        "Set-Cookie": `rdr_session=${await sessionToken(env)}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=28800${url.protocol === "https:" ? "; Secure" : ""}`,
+      });
+    }
     if (path === "/api/admin/dashboard") {
       await expireReservations(env);
       const results = await env.DB.batch([

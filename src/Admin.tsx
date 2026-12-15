@@ -2142,16 +2142,14 @@ function Configuration({
           <section className="payment-setup admin-box">
             <LockKeyhole size={24} />
             <div>
-              <h2>Pedidos y reservas activos.</h2>
+              <h2>Cobro en línea con Mercado Pago activo.</h2>
               <p>
-                La tienda registra pedidos y gestiona pagos recibidos de forma
-                manual. La integración para cobrar online se conecta en el
-                servidor, con credenciales privadas y verificación de los pagos.
-                No se solicitan tarjetas mientras no haya un proveedor de pago
-                configurado.
+                Los clientes pagan con tarjeta o saldo Mercado Pago y el pedido
+                se confirma solo cuando el pago está aprobado. Las credenciales
+                están guardadas en el servidor, nunca en esta página.
               </p>
             </div>
-            <span className="state-badge">PAGO ONLINE POR INTEGRAR</span>
+            <span className="state-badge">PAGO ONLINE ACTIVO</span>
           </section>
           {saveError && <p className="error">{saveError}</p>}
           <button className="button red" disabled={busy}>
@@ -2160,6 +2158,69 @@ function Configuration({
           </button>
         </form>
       )}
+      <PasswordForm onDone={changed} />
     </>
+  );
+}
+function PasswordForm({ onDone }: { onDone: (s: string) => void }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const next = String(f.get("next") || "");
+    if (next !== f.get("repeat")) {
+      setError("Las contraseñas nuevas no coinciden.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/password", {
+        method: "POST",
+        body: JSON.stringify({ current: f.get("current"), next }),
+      });
+      form.reset();
+      onDone("Contraseña cambiada. Las otras sesiones abiertas se cerraron.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="admin-box password-box" onSubmit={save}>
+      <h2>
+        <LockKeyhole size={18} /> Cambiar contraseña
+      </h2>
+      <p className="muted">
+        Usa al menos 10 caracteres. Al cambiarla se cierran las sesiones
+        abiertas en otros equipos.
+      </p>
+      <div className="form-row">
+        <label>
+          Contraseña actual
+          <input name="current" type="password" autoComplete="current-password" required maxLength={200} />
+        </label>
+        <label>
+          Nueva contraseña
+          <input name="next" type="password" autoComplete="new-password" required minLength={10} maxLength={200} />
+        </label>
+        <label>
+          Repite la nueva
+          <input name="repeat" type="password" autoComplete="new-password" required minLength={10} maxLength={200} />
+        </label>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="button red" disabled={busy}>
+        {busy ? "Guardando…" : "Cambiar contraseña"}
+        <Check size={17} />
+      </button>
+    </form>
   );
 }

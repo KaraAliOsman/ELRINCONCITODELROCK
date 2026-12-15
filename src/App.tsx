@@ -409,7 +409,6 @@ export function App() {
               <span>© {new Date().getFullYear()} El Rinconcito del Rock</span>
               <span>
                 Precios en pesos chilenos
-                {cfg.onlinePayment && " · Pagos procesados por Mercado Pago"}
               </span>
               <a
                 href="/admin"
@@ -594,12 +593,6 @@ function Home({
             <ArrowRight size={19} />
           </a>
           <ul className="hero-perks" aria-label="Compra en la tienda">
-            {cfg.onlinePayment && (
-              <li>
-                <CreditCard size={16} />
-                Pago seguro con Mercado Pago
-              </li>
-            )}
             {cfg.pickupEnabled && (
               <li>
                 <MapPin size={16} />
@@ -1274,9 +1267,9 @@ function ProductDetail({
             <span>
               {cfg.onlinePayment ? (
                 <>
-                  <strong>Pago seguro con Mercado Pago</strong>
+                  <strong>Paga con tarjeta</strong>
                   <br />
-                  Crédito, débito o saldo · o paga al retirar
+                  o al retirar en la tienda
                 </>
               ) : (
                 <>
@@ -1587,7 +1580,7 @@ function Checkout({
       <h2>Completa tu pedido</h2>
       <p className="muted">
         {payment === "mercadopago"
-          ? "Paga de forma segura con Mercado Pago. Tus discos quedan apartados mientras completas el pago."
+          ? "Tus discos quedan apartados mientras completas el pago."
           : `Reservamos tu selección por ${cfg.reservationHours} horas. Coordinamos la entrega y el pago contigo.`}
       </p>
       <fieldset>
@@ -1816,7 +1809,7 @@ function Checkout({
           </a>
           .
           {payment === "mercadopago"
-            ? " El cobro lo procesa Mercado Pago; este sitio no recibe los datos de tu tarjeta."
+            ? ""
             : " Entiendo que esta reserva no realiza un cobro."}
         </span>
       </label>
@@ -2017,10 +2010,6 @@ function OrderPage({
                       {payError}
                     </div>
                   )}
-                  <small>
-                    Pago procesado por Mercado Pago. Este sitio no recibe los
-                    datos de tu tarjeta.
-                  </small>
                 </div>
               )}
               <div className="order-status">

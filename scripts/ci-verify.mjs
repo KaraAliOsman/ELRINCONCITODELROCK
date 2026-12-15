@@ -131,6 +131,16 @@ try {
     child.once("exit", resolve);
   });
   if (assistant !== 0) process.exitCode = assistant || 1;
+  const passwordTest = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/test-password.mjs"], {
+      stdio: "inherit",
+      env: { ...process.env, ADMIN_PASSWORD: password, BASE_URL: `http://127.0.0.1:${port}` },
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  if (passwordTest !== 0) process.exitCode = passwordTest || 1;
 } finally {
   server.kill("SIGTERM");
   await logWrite.catch(() => {});
