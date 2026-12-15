@@ -1,20 +1,47 @@
 # El Rinconcito del Rock — operación de la tienda
 
-**Abrir tienda:** https://el-rinconcito-del-rock.aliosmankara111.workers.dev  
-**Administración:** https://el-rinconcito-del-rock.aliosmankara111.workers.dev/admin  
+**Abrir tienda:** https://el-rinconcito-del-rock.cl  
+**Administración:** https://el-rinconcito-del-rock.cl/admin  
 **Código y despliegues:** https://github.com/KaraAliOsman/ELRINCONCITODELROCK
 
 La contraseña está en **ACCESO-PRIVADO.txt**, entregado por separado. Ese archivo es privado; entregarlo únicamente al dueño o personal autorizado; no subirlo al repositorio.
 
 ## Trabajar cada día
 
-1. Entrar al panel y revisar **Pedidos**. El resumen de nuevas reservas se actualiza cada 30 segundos. No se envían correos automáticos: los pedidos aparecen en el panel y el cliente conserva su enlace privado.
+1. Entrar al panel y revisar **Pedidos**. El resumen de nuevas reservas se actualiza cada 30 segundos. Además, cada reserva nueva hecha en la web envía un correo al dueño (ver **Aviso por correo de pedidos nuevos**). Al cliente no se le envía correo: conserva su enlace privado.
 2. Contactar al comprador con los datos del pedido. Confirmar edición/condición, pago y entrega. Para despacho, acordar courier, costo y plazo antes del pago.
 3. Marcar **Pago recibido y verificado** solo cuando se haya recibido. Cambiar a **Confirmado**. Para envío, ingresar también el costo de despacho acordado.
 4. Marcar **Listo para retiro** o **Enviado** según corresponda; anotar courier y seguimiento. Al entregar, marcar **Entregado**.
 5. Registrar cada venta del local en **Caja**. Así el inventario físico y la web usan las mismas cantidades.
 
 La bolsa no aparta stock. Al enviar la reserva, el servidor comprueba stock/precio y descuenta unidades. Repetir un mismo intento no crea un pedido duplicado. La duración inicial es de 24 horas y se puede cambiar en **Configuración**. Las reservas no pagadas vencidas liberan unidades cada 15 minutos y también al consultar pedidos o gestionar nuevas reservas. Cancelar libera stock una sola vez; un pedido pagado exige registrar que se realizó el reembolso.
+
+## Aviso por correo de pedidos nuevos
+
+Cuando un cliente termina una reserva en la web, la tienda envía un correo al dueño con todos los datos:
+
+- **Asunto:** `Nuevo pedido RDR-XXXX - Nombre del comprador`.
+- **Remitente:** `pedidos@el-rinconcito-del-rock.cl`. **Responder** al correo le escribe directamente al comprador (su correo va como Reply-To y también en el cuerpo).
+- **Contenido** (en HTML y en texto plano): código del pedido, fecha y hora de Chile, estado _Reservado, sin pago_, vencimiento de la reserva, nombre, correo y teléfono del comprador, retiro o despacho con dirección, ciudad, región y notas, tabla de discos (artista, título, formato, cantidad, precio unitario y total por línea), subtotal, despacho, total y un botón al panel `/admin`. Si el despacho aún no tiene costo fijo, aparece como _a coordinar_.
+- **No incluye** el enlace ni el token privado de seguimiento del cliente. Todo lo que escribe el cliente se muestra como texto (sin HTML) y el asunto siempre queda en una sola línea.
+
+**Cuándo se envía:** solo para reservas nuevas de la web. No se envía para ventas de **Caja** ni cuando el navegador repite el mismo intento de reserva (no se duplica).
+
+**Si el correo falla:** el pedido se guarda igual y el cliente no ve ningún error. El problema queda en los registros del Worker (Cloudflare → Workers → `el-rinconcito-del-rock` → **Logs**), con uno de estos eventos:
+
+- `order_email_sent`: enviado.
+- `order_email_skipped`: no se intentó porque falta `OWNER_EMAIL` (`missing_owner_email`), el binding de correo (`missing_email_binding`) o el destinatario no es válido (`invalid_owner_email`).
+- `order_email_failed`: Cloudflare rechazó o no pudo enviar el correo; el detalle va en `error` y `code`.
+
+Si un aviso no llega, revisar siempre **Pedidos** en el panel: es la fuente de verdad.
+
+**Configuración:**
+
+- El correo del dueño **no** está en el código ni en esta documentación (el repositorio es público). Se guarda como secreto `OWNER_EMAIL` del Worker. El flujo de publicación lo copia en cada publicación desde el secreto de GitHub del mismo nombre (repositorio → **Settings → Secrets and variables → Actions**). Para cambiar el destinatario, editar ese secreto de GitHub y volver a publicar.
+- El envío usa Cloudflare Email Service con el binding `EMAIL` (`send_email` en `wrangler.jsonc`), limitado al remitente `pedidos@el-rinconcito-del-rock.cl`. El dominio debe estar incorporado y verificado en Email Service de la misma cuenta.
+- En pruebas locales no existe `OWNER_EMAIL`: el envío se omite sin error y se registra `order_email_skipped`.
+
+**Prueba recomendada después de cada cambio de configuración:** hacer una reserva de prueba en la web, comprobar que llega el correo, y luego en **Pedidos** abrirla y cambiar su estado a **Cancelado** para devolver el stock.
 
 ## Códigos de barras y caja
 
@@ -71,13 +98,15 @@ Se verificó **Freire 1119, Concepción**, en [Maps](https://maps.app.goo.gl/GPB
 
 ## Lo pendiente: dominio y cobro online
 
-**Dominio:** en Cloudflare, abrir el Worker `el-rinconcito-del-rock` → dominios/rutas → agregar Custom Domain del negocio. La URL actual ya funciona con HTTPS. Canonical y sitemap se construyen con el dominio usado.
+**Dominio:** la tienda funciona en `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` (Custom Domains del Worker, declarados en `wrangler.jsonc`). Canonical y sitemap se construyen con el dominio usado.
 
 **Cobro online:** conectar el proveedor y la cuenta comercial que el negocio elija. La integración debe crear pagos en el servidor, verificar monto/CLP y procesar webhook firmado antes de confirmar. La reserva no realiza un cobro ni pide tarjetas. Mientras se integra, el panel permite registrar pagos recibidos fuera del sitio.
 
 ## Respaldos y mantenimiento
 
-El repositorio contiene código, catálogo inicial y migraciones. Su flujo de GitHub Actions verifica y publica cambios en `main`; no vuelve a reemplazar cantidades del inventario. Revisar la pestaña **Actions** después de un cambio.
+El repositorio contiene código, catálogo inicial y migraciones. Su flujo de GitHub Actions verifica y publica los cambios subidos a la rama `cuenta-nueva` (cuenta actual de Cloudflare); los pull requests hacia `cuenta-nueva` solo se verifican. Al terminar, comprueba que la tienda responda en el dominio. No vuelve a reemplazar cantidades del inventario. Revisar la pestaña **Actions** después de un cambio.
+
+La rama `main` quedó congelada como **versión 1** (cuenta antigua de Cloudflare). No se trabaja ni se publica desde ella; sus archivos siguen apuntando a la cuenta antigua, así que nunca publica en la cuenta actual.
 
 Exportar productos y pedidos desde el panel de forma periódica. Para un respaldo completo de D1, el desarrollador puede ejecutar `wrangler d1 export rinconcito-db --remote --output respaldo.sql`. Guardar ese archivo en privado porque contiene datos de clientes y fotos. Cloudflare D1 también ofrece recuperación Time Travel. El ZIP entregado respalda el código; no se actualiza con futuras ventas.
 
@@ -87,6 +116,6 @@ Las skills de Cloudflare están instaladas y su MCP registrado. La autorización
 
 ## Verificación realizada
 
-34 pruebas de integración contra Worker y D1 locales: acceso privado, origen, precios manipulados, reservas duplicadas, compradores concurrentes de última unidad, rollback de `D1.batch`, cancelación, vencimiento, pago, despacho, CSV, imágenes, solicitudes y ventas presenciales, EAN/UPC, códigos duplicados y simultáneos, historial y anulación de caja. Además: compilación TypeScript/Vite, dry-run de Wrangler y revisión del rediseño con el logo real. Se recorrieron catálogo, filtros, favoritos, ficha, bolsa, validación del formulario, reserva y cancelación locales, teclado y panel de administración. Se revisaron anchos de 320, 390, 768 y 1265 px. Las pruebas móviles fueron emuladas; no se dispuso de un teléfono físico conectado. Se verificaron rutas, SEO, inventario y acceso administrativo en producción.
+37 pruebas de integración contra Worker y D1 locales (incluye el contenido, la seguridad y los fallos del aviso por correo): acceso privado, origen, precios manipulados, reservas duplicadas, compradores concurrentes de última unidad, rollback de `D1.batch`, cancelación, vencimiento, pago, despacho, CSV, imágenes, solicitudes y ventas presenciales, EAN/UPC, códigos duplicados y simultáneos, historial y anulación de caja. Además: compilación TypeScript/Vite, dry-run de Wrangler y revisión del rediseño con el logo real. Se recorrieron catálogo, filtros, favoritos, ficha, bolsa, validación del formulario, reserva y cancelación locales, teclado y panel de administración. Se revisaron anchos de 320, 390, 768 y 1265 px. Las pruebas móviles fueron emuladas; no se dispuso de un teléfono físico conectado. Se verificaron rutas, SEO, inventario y acceso administrativo en producción.
 
 No se importaron pedidos ficticios a producción.

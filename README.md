@@ -17,7 +17,7 @@ Tienda operativa de vinilos y CDs en Concepción. Diseño propio en blanco y neg
 - Inventario compartido entre web y local, historial por disco y anulación de ventas con reembolso y devolución de stock.
 - Importación y exportación CSV con protección ante cambios concurrentes.
 - SEO por producto, sitemap, vistas móvil y escritorio, navegación por teclado y movimiento reducido.
-- Despliegue automático desde `main`, después de compilación y pruebas contra Worker + D1 locales. Después del despliegue se aplican referencias de imagen únicamente a fichas sin foto, sin cambiar existencias ni precios.
+- Despliegue automático desde la rama `cuenta-nueva` (los pull requests hacia ella solo verifican), después de compilación y pruebas contra Worker + D1 locales. Después del despliegue se aplican referencias de imagen únicamente a fichas sin foto, sin cambiar existencias ni precios.
 
 El sitio **no cobra online** todavía. Registra reservas y permite confirmar pagos recibidos fuera del sitio. Dominio y proveedor de cobro online quedan por conectar.
 
@@ -31,7 +31,7 @@ Instagram es el contacto vigente verificado. El negocio anuncia entregas locales
 
 Cada ficha del catálogo tiene imagen: una carátula **de referencia** cuando la coincidencia está verificada, o una ilustración original identificada como ilustrativa cuando no se encuentra una portada fiable. Las imágenes no afirman la edición ni la condición del ejemplar; la tienda puede sustituirlas por fotos propias desde el panel. Ver [créditos](public/assets/CREDITS.md) y [fuentes de carátulas](data/artwork-credits.json).
 
-Para ampliar portadas, `npm run covers:refresh` busca en Apple/iTunes, Deezer, MusicBrainz/Cover Art Archive y Discogs. Primero exige coincidencias de artista y título; después permite variantes verificables, abreviaciones inequívocas y errores tipográficos cortos. Si no se encuentra una portada oficial, cada álbum recibe una ilustración local única etiquetada como ilustrativa; nunca se presenta como la portada original. Revisa `data/artwork-unmatched.json` para consultar qué discos siguen sin una portada oficial verificable. Al publicar por `main`, el flujo verifica que los archivos existan en `dist` y sincroniza con D1 las imágenes vacías, ilustrativas o externas; conserva las fotos propias subidas al panel.
+Para ampliar portadas, `npm run covers:refresh` busca en Apple/iTunes, Deezer, MusicBrainz/Cover Art Archive y Discogs. Primero exige coincidencias de artista y título; después permite variantes verificables, abreviaciones inequívocas y errores tipográficos cortos. Si no se encuentra una portada oficial, cada álbum recibe una ilustración local única etiquetada como ilustrativa; nunca se presenta como la portada original. Revisa `data/artwork-unmatched.json` para consultar qué discos siguen sin una portada oficial verificable. Al publicar desde `cuenta-nueva`, el flujo verifica que los archivos existan en `dist` y sincroniza con D1 las imágenes vacías, ilustrativas o externas; conserva las fotos propias subidas al panel.
 
 ## Desarrollo
 
@@ -53,7 +53,7 @@ En otra terminal, `npm test` prueba el Worker de `http://127.0.0.1:8787`. Las pr
 
 Worker: `el-rinconcito-del-rock`. D1: `rinconcito-db`. Recursos y enlaces configurados en `wrangler.jsonc`.
 
-Secretos del Worker: `ADMIN_PASSWORD` y `SESSION_SECRET`, gestionados con `wrangler secret put`. Nunca son variables públicas de Vite. Rotar `SESSION_SECRET` cierra las sesiones existentes.
+Secretos del Worker: `ADMIN_PASSWORD`, `SESSION_SECRET` y `OWNER_EMAIL` (destinatario del aviso de pedidos nuevos; el flujo de publicación lo copia desde el secreto de GitHub del mismo nombre), gestionados con `wrangler secret put`. Nunca son variables públicas de Vite. Rotar `SESSION_SECRET` cierra las sesiones existentes.
 
 Secretos de GitHub Actions: `NUEVA_CLOUDFLARE_API_TOKEN` y `NUEVA_CLOUDFLARE_ACCOUNT_ID` (cuenta de Cloudflare actual), más `ADMIN_PASSWORD` y `SESSION_SECRET`. El token requiere editar Workers, D1 y las rutas de Workers de la zona `el-rinconcito-del-rock.cl`. El flujo de publicación usa estos secretos únicamente en el job de despliegue, después de validar.
 

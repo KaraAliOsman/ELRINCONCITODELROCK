@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import crypto from "node:crypto";
 import { getPlatformProxy } from "wrangler";
 const base = process.env.TEST_URL || "http://127.0.0.1:8787";
+const workerLog = process.env.TEST_WORKER_LOG || "";
 assert.ok(
   ["127.0.0.1", "localhost"].includes(new URL(base).hostname),
   "Tests only run locally.",
@@ -644,6 +645,195 @@ try {
   );
   assert.ok(barcodeCsv.value.includes(barFresh.barcode));
   ok("Inventory export includes stable barcode values");
+  // Owner e-mail: message content and safety, using the real module.
+  const mail = await import("../worker/order-email.ts");
+  const hostile = {
+    code: "RDR-ABCDEF1234",
+    createdAt: new Date("2026-12-15T15:30:00Z"),
+    expiresAt: "2026-12-16T15:30:00.000Z",
+    customerName: 'Ana <b>"Rock"</b>\r\nBcc: intruso@example.invalid',
+    email: "ana@example.invalid",
+    phone: "+56 9 1234 5678 <script>",
+    delivery: "shipping",
+    address: "Calle <img src=x onerror=alert(1)> 123",
+    city: "Concepción & alrededores",
+    region: "Biobío",
+    notes: "Llamar antes\n<script>alert('x')</script>",
+    items: [
+      {
+        artist: "Los <Prisioneros>",
+        title: "La voz de los '80",
+        format: "Vinilo",
+        quantity: 2,
+        unitPrice: 15990,
+      },
+      {
+        artist: "Soda",
+        title: "Canción",
+        format: "CD",
+        quantity: 1,
+        unitPrice: 9990,
+      },
+    ],
+    subtotal: 41970,
+    shipping: 5000,
+    adminUrl: "https://tienda.example.invalid/admin",
+  };
+  const built = mail.buildOrderEmail(hostile);
+  assert.ok(!/[\r\n]/.test(built.subject));
+  assert.match(built.subject, /^Nuevo pedido RDR-ABCDEF1234 - Ana /);
+  for (const fragment of ["<script>", "<img", "<b>", "<Prisioneros>", "'80"])
+    assert.ok(!built.html.includes(fragment), "HTML must escape " + fragment);
+  assert.ok(
+    built.html.includes("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"),
+  );
+  assert.ok(built.html.includes("Concepción &amp; alrededores"));
+  for (const body of [built.html, built.text]) {
+    for (const expected of [
+      "RDR-ABCDEF1234",
+      "Reservado, sin pago",
+      "15-12-2026, 12:30 (hora de Chile)",
+      "16-12-2026, 12:30 (hora de Chile)",
+      "ana@example.invalid",
+      "+56 9 1234 5678",
+      "Despacho",
+      "Biobío",
+      "Llamar antes",
+      "Vinilo",
+      "$15.990",
+      "$31.980",
+      "$41.970",
+      "$5.000",
+      "$46.970",
+      "https://tienda.example.invalid/admin",
+    ])
+      assert.ok(
+        body.replace(/&amp;/g, "&").includes(expected),
+        "Missing in e-mail: " + expected,
+      );
+  }
+  const pickupText = mail.buildOrderEmail({
+    ...hostile,
+    delivery: "pickup",
+    address: "",
+    city: "",
+    region: "",
+    shipping: 0,
+    subtotal: 15990,
+  }).text;
+  assert.ok(pickupText.includes("Tipo de entrega: Retiro en tienda"));
+  assert.ok(pickupText.includes("Total: $15.990"));
+  assert.ok(
+    mail
+      .buildOrderEmail({ ...hostile, shipping: null })
+      .text.includes("A coordinar con el comprador"),
+  );
+  ok(
+    "Owner e-mail has every order detail, escapes HTML and has a one-line subject",
+  );
+  const quiet = { log() {}, warn() {}, error() {} };
+  const sent = [];
+  const binding = { send: async (message) => void sent.push(message) };
+  assert.equal(
+    await mail.notifyOwner(
+      { EMAIL: binding, OWNER_EMAIL: "dueno@example.invalid" },
+      hostile,
+      quiet,
+    ),
+    "sent",
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "dueno@example.invalid");
+  assert.equal(sent[0].from.email, "pedidos@el-rinconcito-del-rock.cl");
+  assert.equal(sent[0].replyTo, "ana@example.invalid");
+  assert.equal(sent[0].subject, built.subject);
+  assert.equal(
+    await mail.notifyOwner({ EMAIL: binding }, hostile, quiet),
+    "skipped",
+  );
+  assert.equal(
+    await mail.notifyOwner(
+      { OWNER_EMAIL: "dueno@example.invalid" },
+      hostile,
+      quiet,
+    ),
+    "skipped",
+  );
+  assert.equal(
+    await mail.notifyOwner(
+      { EMAIL: binding, OWNER_EMAIL: "dueno@example.invalid\r\nBcc: x@y.z" },
+      hostile,
+      quiet,
+    ),
+    "skipped",
+  );
+  assert.equal(sent.length, 1);
+  const logged = [];
+  assert.equal(
+    await mail.notifyOwner(
+      {
+        EMAIL: {
+          send: async () => {
+            throw Object.assign(new Error("sender not verified"), {
+              code: "E_SENDER_NOT_VERIFIED",
+            });
+          },
+        },
+        OWNER_EMAIL: "dueno@example.invalid",
+      },
+      hostile,
+      { ...quiet, error: (line) => logged.push(line) },
+    ),
+    "failed",
+  );
+  assert.match(logged[0], /order_email_failed/);
+  ok("E-mail failures and missing settings never throw and are logged");
+  // End to end: local orders are saved and the e-mail is skipped without error.
+  const mailDisc = await product("CORREO DUEÑO", 3);
+  const mailKey = crypto.randomUUID();
+  const mailOrder = await reserve(
+    input(mailDisc.id, 1, { notes: "<b>nota</b>" }),
+    mailKey,
+  );
+  assert.equal(mailOrder.status, 201);
+  assert.equal(
+    (await reserve(input(mailDisc.id, 1, { notes: "<b>nota</b>" }), mailKey))
+      .value.id,
+    mailOrder.value.id,
+  );
+  const mailSale = await call("/api/admin/sales", {
+    method: "POST",
+    admin: true,
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    data: {
+      items: [{ id: mailDisc.id, quantity: 1, expected_price: mailDisc.price }],
+      name: "QA correo caja",
+    },
+  });
+  assert.equal(mailSale.status, 201);
+  assert.equal((await get(mailDisc.id)).stock, 1);
+  if (workerLog) {
+    const count = async (code) => {
+      let lines = [];
+      for (let i = 0; i < 20; i++) {
+        lines = (await readFile(workerLog, "utf8"))
+          .split("\n")
+          .filter(
+            (line) =>
+              line.includes("order_email_") && line.includes(`"${code}"`),
+          );
+        if (lines.length) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      return lines;
+    };
+    const webLines = await count(mailOrder.value.code);
+    assert.equal(webLines.length, 1, "One e-mail attempt per new web order");
+    assert.match(webLines[0], /missing_owner_email/);
+    assert.equal((await count(mailSale.value.code)).length, 0);
+  }
+  ok("Web orders try the e-mail once; repeats and store sales do not");
+  await change(mailOrder.value.id, { status: "cancelled" });
   await call("/api/admin/logout", { method: "POST", data: {}, admin: true });
   cookie = "";
   assert.equal((await call("/api/admin/session", { admin: true })).status, 401);
