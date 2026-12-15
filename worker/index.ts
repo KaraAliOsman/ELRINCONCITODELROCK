@@ -7,12 +7,36 @@ import {
 } from "../src/types";
 import { timingSafeEqual } from "node:crypto";
 import { notifyOwner } from "./order-email";
+import {
+  MpError,
+  checkSignature,
+  createPreference,
+  getPayment,
+  mpConfigured,
+  notificationPaymentId,
+  orderTotal,
+  searchPayments,
+  type MpEnv,
+  type MpPayment,
+} from "./mercadopago";
 
-type AppEnv = Env & {
-  ADMIN_PASSWORD: string;
-  SESSION_SECRET: string;
-  OWNER_EMAIL?: string;
-};
+type AppEnv = Env &
+  MpEnv & {
+    ADMIN_PASSWORD: string;
+    SESSION_SECRET: string;
+    OWNER_EMAIL?: string;
+    SITE_ORIGIN?: string;
+  };
+/** Minutes a disc stays reserved while the buyer pays online. */
+const ONLINE_HOLD_MINUTES = 60;
+/** Online orders expire this long after expires_at, so a late webhook still lands. */
+const ONLINE_GRACE = "-10 minutes";
+type PaymentMode = "both" | "online" | "reservation";
+function paymentOptions(env: AppEnv, cfg: StoreSettings) {
+  const mode = (cfg.paymentMode as string) || "both";
+  const online = mpConfigured(env) && mode !== "reservation";
+  return { online, reservation: !online || mode !== "online" };
+}
 class HttpError extends Error {
   constructor(
     public status: number,
@@ -217,7 +241,7 @@ async function rateLimit(
 }
 async function expireReservations(env: AppEnv) {
   await env.DB.prepare(
-    "UPDATE orders SET status='expired',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND payment_status='unpaid' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+    `UPDATE orders SET status='expired',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND payment_status='unpaid' AND ((payment_method='reservation' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (payment_method='mercadopago' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','${ONLINE_GRACE}')))`,
   ).run();
 }
 async function listProducts(url: URL, env: AppEnv, admin = false) {
@@ -337,6 +361,16 @@ async function createOrder(
     throw new HttpError(400, "Completa la dirección de envío.");
   if (!pos && b.consent !== true)
     throw new HttpError(400, "Acepta las condiciones para crear el pedido.");
+  const options = paymentOptions(env, cfg);
+  const paymentMethod =
+    !pos && b.payment === "mercadopago" ? "mercadopago" : "reservation";
+  if (!pos && paymentMethod === "mercadopago" && !options.online)
+    throw new HttpError(
+      400,
+      "El pago en línea no está disponible en este momento. Elige reservar.",
+    );
+  if (!pos && paymentMethod === "reservation" && !options.reservation)
+    throw new HttpError(400, "Elige pagar en línea para completar el pedido.");
   const idempotency = text(req.headers.get("Idempotency-Key"), 80);
   if (!/^[a-zA-Z0-9-]{16,80}$/.test(idempotency))
     throw new HttpError(400, "Falta el identificador del pedido.");
@@ -352,6 +386,7 @@ async function createOrder(
       region,
       notes: text(b.notes, 1000),
       pos,
+      ...(paymentMethod === "mercadopago" ? { paymentMethod } : {}),
       ...(pos
         ? { prices: raw.map((r) => [r.id, r.expected_price ?? null]).sort() }
         : {}),
@@ -402,12 +437,15 @@ async function createOrder(
     token = b64(crypto.getRandomValues(new Uint8Array(32)).buffer),
     code = "RDR-" + id.replaceAll("-", "").slice(0, 10).toUpperCase();
   const expires = new Date(
-    Date.now() + cfg.reservationHours * 3600000,
+    Date.now() +
+      (paymentMethod === "mercadopago"
+        ? ONLINE_HOLD_MINUTES * 60000
+        : cfg.reservationHours * 3600000),
   ).toISOString();
   const shipping = delivery === "pickup" ? 0 : cfg.shippingCost;
   const statements = [
     env.DB.prepare(
-      "INSERT INTO orders(id,code,token,idempotency_key,request_hash,customer_name,email,phone,delivery,address,city,region,notes,subtotal,shipping_cost,status,payment_status,expires_at,channel) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO orders(id,code,token,idempotency_key,request_hash,customer_name,email,phone,delivery,address,city,region,notes,subtotal,shipping_cost,status,payment_status,expires_at,channel,payment_method) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).bind(
       id,
       code,
@@ -428,6 +466,7 @@ async function createOrder(
       pos ? "paid" : "unpaid",
       expires,
       pos ? "store" : "web",
+      paymentMethod,
     ),
   ];
   for (const p of products)
@@ -468,10 +507,12 @@ async function createOrder(
       items: items.size,
     }),
   );
-  // Owner notification: only for new web orders, after they are stored.
+  // Owner notification: only for new web reservations, after they are stored.
+  // Online orders notify when Mercado Pago confirms the payment instead, so
+  // abandoned checkouts do not reach the owner's inbox.
   // Idempotent repeats return earlier and never reach this point.
   // Local tests have no OWNER_EMAIL, so there the e-mail is skipped and logged.
-  if (!pos && ctx)
+  if (!pos && ctx && paymentMethod === "reservation")
     ctx.waitUntil(
       notifyOwner(env, {
         code,
@@ -501,7 +542,7 @@ async function createOrder(
 }
 async function orderDetails(id: string, env: AppEnv, admin = false) {
   const order = await env.DB.prepare(
-    `SELECT ${admin ? "*" : "id,code,customer_name,delivery,subtotal,shipping_cost,status,payment_status,tracking,created_at,expires_at"} FROM orders WHERE id=?`,
+    `SELECT ${admin ? "*" : "id,code,customer_name,delivery,subtotal,shipping_cost,status,payment_status,payment_method,paid_at,tracking,created_at,expires_at"} FROM orders WHERE id=?`,
   )
     .bind(id)
     .first();
@@ -511,7 +552,13 @@ async function orderDetails(id: string, env: AppEnv, admin = false) {
   )
     .bind(id)
     .all();
-  return { ...order, items: lines.results };
+  if (!admin) return { ...order, items: lines.results };
+  const payments = await env.DB.prepare(
+    "SELECT id,provider,status,status_detail,amount,currency,method,updated_at FROM payments WHERE order_id=? ORDER BY updated_at DESC",
+  )
+    .bind(id)
+    .all();
+  return { ...order, items: lines.results, payments: payments.results };
 }
 async function updateOrder(
   id: string,
@@ -548,7 +595,8 @@ async function updateOrder(
     throw new HttpError(400, "Estado de pago inválido.");
   if (
     ["cancelled", "expired"].includes(order.status) &&
-    payment !== order.payment_status
+    payment !== order.payment_status &&
+    !(order.payment_status === "paid" && payment === "refunded")
   )
     throw new HttpError(409, "Este pedido ya está cerrado.");
   if (payment === "unpaid" && order.payment_status === "paid")
@@ -701,12 +749,343 @@ async function updateProduct(
     );
   return json({ ok: true });
 }
+type PaymentOrder = {
+  id: string;
+  code: string;
+  token: string;
+  channel: string;
+  status: string;
+  payment_status: string;
+  payment_method: string;
+  payment_ref: string;
+  customer_name: string;
+  email: string;
+  phone: string;
+  delivery: string;
+  address: string;
+  city: string;
+  region: string;
+  notes: string;
+  subtotal: number;
+  shipping_cost: number | null;
+  expires_at: string;
+  created_at: string;
+};
+async function emailOwnerAboutOrder(
+  env: AppEnv,
+  order: PaymentOrder,
+  origin: string,
+  statusLabel: string,
+  subjectPrefix: string,
+) {
+  const lines = await env.DB.prepare(
+    "SELECT artist,title,format,quantity,unit_price FROM order_items WHERE order_id=?",
+  )
+    .bind(order.id)
+    .all<{
+      artist: string;
+      title: string;
+      format: string;
+      quantity: number;
+      unit_price: number;
+    }>();
+  await notifyOwner(env, {
+    code: order.code,
+    createdAt: new Date(order.created_at),
+    expiresAt: order.expires_at,
+    customerName: order.customer_name,
+    email: order.email,
+    phone: order.phone,
+    delivery: order.delivery,
+    address: order.address,
+    city: order.city,
+    region: order.region,
+    notes: order.notes,
+    items: lines.results.map((l) => ({
+      artist: l.artist,
+      title: l.title,
+      format: l.format === "cd" ? "CD" : "Vinilo",
+      quantity: l.quantity,
+      unitPrice: l.unit_price,
+    })),
+    subtotal: order.subtotal,
+    shipping: order.shipping_cost,
+    adminUrl: origin + "/admin",
+    statusLabel,
+    subjectPrefix,
+  });
+}
+/**
+ * Records a payment read from the Mercado Pago API and applies it to its order.
+ * Never trusts a notification body: `p` must come from getPayment/searchPayments.
+ */
+async function applyPayment(
+  env: AppEnv,
+  p: MpPayment,
+  origin: string,
+  ctx?: ExecutionContext,
+) {
+  const orderId = String(p.external_reference || "").slice(0, 80);
+  const order = orderId
+    ? await env.DB.prepare("SELECT * FROM orders WHERE id=?")
+        .bind(orderId)
+        .first<PaymentOrder>()
+    : null;
+  const pid = String(p.id);
+  if (!order || order.channel !== "web") {
+    console.warn(
+      JSON.stringify({ event: "payment_unknown_order", payment: pid }),
+    );
+    return "unknown_order";
+  }
+  const amount = Math.round(Number(p.transaction_amount) || 0);
+  const currency = String(p.currency_id || "").slice(0, 8);
+  const method = [p.payment_type_id, p.payment_method_id]
+    .filter(Boolean)
+    .join(" / ")
+    .slice(0, 80);
+  await env.DB.prepare(
+    "INSERT INTO payments(id,provider,order_id,status,status_detail,amount,currency,method) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET order_id=excluded.order_id,status=excluded.status,status_detail=excluded.status_detail,amount=excluded.amount,currency=excluded.currency,method=excluded.method,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+  )
+    .bind(
+      pid,
+      "mercadopago",
+      order.id,
+      String(p.status).slice(0, 40),
+      String(p.status_detail || "").slice(0, 120),
+      amount,
+      currency,
+      method,
+    )
+    .run();
+  const expected = orderTotal(order.subtotal, order.shipping_cost);
+  const audit = (action: string, detail: unknown) =>
+    env.DB.prepare(
+      "INSERT INTO audit_log(action,entity_id,detail) VALUES(?,?,?)",
+    )
+      .bind(action, order.id, JSON.stringify(detail))
+      .run();
+  if (p.status === "approved") {
+    if (currency !== "CLP" || amount !== expected) {
+      await audit("payment_mismatch", { payment: pid, amount, currency, expected });
+      await env.DB.prepare(
+        "UPDATE orders SET admin_notes=substr(admin_notes||?,1,2000),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+      )
+        .bind(
+          `\n[Mercado Pago] Pago ${pid} aprobado por ${amount} ${currency}, distinto del total ${expected} CLP. No se confirmó el pedido: revisar y reembolsar si corresponde.`,
+          order.id,
+        )
+        .run();
+      console.error(
+        JSON.stringify({ event: "payment_mismatch", order: order.code, payment: pid }),
+      );
+      return "mismatch";
+    }
+    if (order.payment_status === "paid") return "already_paid";
+    const confirmed = await env.DB.prepare(
+      "UPDATE orders SET status='confirmed',payment_status='paid',payment_method='mercadopago',payment_ref=?,paid_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending' AND payment_status='unpaid' RETURNING id",
+    )
+      .bind(pid, order.id)
+      .first();
+    if (confirmed) {
+      await audit("payment_approved", { payment: pid, amount });
+      console.log(
+        JSON.stringify({ event: "payment_approved", order: order.code, payment: pid }),
+      );
+      const send = emailOwnerAboutOrder(
+        env,
+        order,
+        origin,
+        `Pagado con Mercado Pago (pago ${pid})`,
+        "Pedido pagado",
+      );
+      if (ctx) ctx.waitUntil(send);
+      else await send;
+      return "paid";
+    }
+    // The reservation closed before the payment arrived: keep the money on
+    // record and ask the store to review stock or refund. Stock is not taken.
+    const late = await env.DB.prepare(
+      "UPDATE orders SET payment_status='paid',payment_method='mercadopago',payment_ref=?,paid_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),admin_notes=substr(admin_notes||?,1,2000),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND payment_status='unpaid' RETURNING id",
+    )
+      .bind(
+        pid,
+        `\n[Mercado Pago] Pago ${pid} aprobado con el pedido ya ${order.status === "expired" ? "vencido" : "cancelado"}. Los discos se liberaron: confirmar stock con el cliente o reembolsar desde Mercado Pago.`,
+        order.id,
+      )
+      .first();
+    if (late) {
+      await audit("payment_after_close", { payment: pid, status: order.status });
+      const send = emailOwnerAboutOrder(
+        env,
+        order,
+        origin,
+        "Pagado DESPUÉS de vencer: revisar stock o reembolsar",
+        "Revisar pago",
+      );
+      if (ctx) ctx.waitUntil(send);
+      else await send;
+      return "late";
+    }
+    return "ignored";
+  }
+  if (
+    ["refunded", "charged_back"].includes(p.status) &&
+    order.payment_ref === pid &&
+    order.payment_status === "paid"
+  ) {
+    await env.DB.prepare(
+      "UPDATE orders SET payment_status='refunded',admin_notes=substr(admin_notes||?,1,2000),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND payment_status='paid'",
+    )
+      .bind(
+        `\n[Mercado Pago] Pago ${pid} ${p.status === "refunded" ? "reembolsado" : "con contracargo"}.`,
+        order.id,
+      )
+      .run();
+    await audit("payment_" + p.status, { payment: pid });
+    return p.status;
+  }
+  return p.status;
+}
+async function reconcileOrder(env: AppEnv, orderId: string, origin: string) {
+  const payments = await searchPayments(env, orderId);
+  let result = "none";
+  for (const p of payments.sort((a, b) =>
+    a.status === "approved" ? -1 : b.status === "approved" ? 1 : 0,
+  )) {
+    if (String(p.external_reference || "") !== orderId) continue;
+    result = await applyPayment(env, p, origin);
+    if (result === "paid" || result === "already_paid") break;
+  }
+  return result;
+}
+async function startPayment(req: Request, env: AppEnv, id: string) {
+  const token = req.headers.get("Authorization")?.replace(/^Bearer /, "");
+  if (!token || token.length > 60)
+    throw new HttpError(404, "Pedido no encontrado.");
+  await expireReservations(env);
+  const order = await env.DB.prepare(
+    "SELECT * FROM orders WHERE id=? AND token=?",
+  )
+    .bind(id, token)
+    .first<PaymentOrder>();
+  if (!order || order.channel !== "web")
+    throw new HttpError(404, "Pedido no encontrado.");
+  if (!paymentOptions(env, await settings(env)).online)
+    throw new HttpError(503, "El pago en línea no está disponible ahora.");
+  if (order.payment_status !== "unpaid" || order.status !== "pending")
+    throw new HttpError(409, "Este pedido ya no está esperando un pago.");
+  if (new Date(order.expires_at).getTime() - Date.now() < 7 * 60000)
+    throw new HttpError(
+      409,
+      "La reserva está por vencer. Crea un pedido nuevo para pagar en línea.",
+    );
+  if (order.delivery === "shipping" && order.shipping_cost === null) {
+    // The online charge covers the discs; shipping is agreed separately.
+  }
+  const lines = await env.DB.prepare(
+    "SELECT product_id,artist,title,format,quantity,unit_price FROM order_items WHERE order_id=?",
+  )
+    .bind(id)
+    .all<{
+      product_id: string;
+      artist: string;
+      title: string;
+      format: string;
+      quantity: number;
+      unit_price: number;
+    }>();
+  try {
+    const pref = await createPreference(
+      env,
+      { ...order, items: lines.results },
+      new URL(req.url).origin,
+      order.id + "-" + crypto.randomUUID(),
+    );
+    console.log(
+      JSON.stringify({ event: "payment_started", order: order.code, preference: pref.id }),
+    );
+    return json({ url: pref.url });
+  } catch (e) {
+    console.error(
+      JSON.stringify({
+        event: "payment_start_failed",
+        order: order.code,
+        status: e instanceof MpError ? e.status : 0,
+        error: e instanceof Error ? e.message : "unknown",
+      }),
+    );
+    throw new HttpError(
+      502,
+      "No pudimos abrir Mercado Pago. Inténtalo de nuevo en unos segundos.",
+    );
+  }
+}
+async function mercadoPagoWebhook(
+  req: Request,
+  env: AppEnv,
+  ctx: ExecutionContext,
+) {
+  const url = new URL(req.url);
+  await rateLimit(req, env, "mp_webhook", 600);
+  const signature = await checkSignature(
+    req.headers,
+    url,
+    env.MP_WEBHOOK_SECRET,
+  );
+  // The order is only ever confirmed from the payment read back from the
+  // Mercado Pago API, so a signature mismatch (e.g. a legacy notification
+  // format) must not block a real payment. It is logged for monitoring.
+  if (signature === false)
+    console.warn(JSON.stringify({ event: "payment_webhook_bad_signature" }));
+  let payload: Record<string, unknown> | null = null;
+  try {
+    payload = await body(req);
+  } catch {
+    payload = null;
+  }
+  const paymentId = notificationPaymentId(url, payload);
+  if (!paymentId) return json({ ok: true, ignored: true });
+  if (!mpConfigured(env)) throw new HttpError(503, "Pagos no configurados.");
+  let payment: MpPayment;
+  try {
+    payment = await getPayment(env, paymentId);
+  } catch (e) {
+    if (e instanceof MpError && e.status === 404)
+      return json({ ok: true, ignored: true });
+    throw e; // 500: Mercado Pago retries later.
+  }
+  const result = await applyPayment(env, payment, url.origin, ctx);
+  return json({ ok: true, result });
+}
+async function reconcilePendingPayments(env: AppEnv) {
+  if (!mpConfigured(env)) return;
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM orders WHERE channel='web' AND payment_method='mercadopago' AND status='pending' AND payment_status='unpaid' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') ORDER BY created_at LIMIT 15",
+  ).all<{ id: string }>();
+  for (const o of results) {
+    try {
+      await reconcileOrder(env, o.id, env.SITE_ORIGIN || "");
+    } catch (e) {
+      console.error(
+        JSON.stringify({
+          event: "payment_reconcile_failed",
+          order: o.id,
+          error: e instanceof Error ? e.message : "unknown",
+        }),
+      );
+    }
+  }
+}
 async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   const url = new URL(req.url),
     path = url.pathname,
     method = req.method;
   if (!["GET", "POST", "PATCH", "PUT"].includes(method))
     throw new HttpError(405, "Método no permitido.");
+  // Server-to-server notification from Mercado Pago: no browser Origin.
+  if (path === "/api/payments/mercadopago/webhook" && method === "POST")
+    return mercadoPagoWebhook(req, env, ctx);
   if (method !== "GET") sameOrigin(req);
   if (path === "/api/health")
     return json({
@@ -720,7 +1099,15 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
         "SELECT COUNT(*) AS total,SUM(stock>0) AS available,SUM(stock) AS units,SUM(format='vinilo' AND stock>0) AS vinyl,SUM(format='cd' AND stock>0) AS cds FROM products WHERE active=1",
       ).first(),
     ]);
-    return json({ settings: cfg, stats });
+    const options = paymentOptions(env, cfg);
+    return json({
+      settings: {
+        ...cfg,
+        onlinePayment: options.online,
+        reservationPayment: options.reservation,
+      },
+      stats,
+    });
   }
   if (path === "/api/products" && method === "GET")
     return listProducts(url, env);
@@ -748,8 +1135,34 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       .bind(id, token)
       .first();
     if (!valid) throw new HttpError(404, "Pedido no encontrado.");
+    if (url.searchParams.get("sync") === "1" && mpConfigured(env)) {
+      // Returning from Mercado Pago: confirm with its API in case the
+      // notification has not arrived yet. Failures only delay the update.
+      const pending = await env.DB.prepare(
+        "SELECT id FROM orders WHERE id=? AND channel='web' AND payment_status='unpaid' AND status IN ('pending','expired')",
+      )
+        .bind(id)
+        .first();
+      if (pending) {
+        await rateLimit(req, env, "order_sync", 60);
+        try {
+          await reconcileOrder(env, id, url.origin);
+        } catch (e) {
+          console.warn(
+            JSON.stringify({
+              event: "payment_sync_failed",
+              error: e instanceof Error ? e.message : "unknown",
+            }),
+          );
+        }
+      }
+    }
     await expireReservations(env);
     return json(await orderDetails(id, env));
+  }
+  if (/^\/api\/orders\/[^/]+\/pay$/.test(path) && method === "POST") {
+    await rateLimit(req, env, "pay", 30);
+    return startPayment(req, env, path.split("/")[3]);
   }
   if (path === "/api/requests" && method === "POST") {
     await rateLimit(req, env, "requests", 5);
@@ -852,7 +1265,13 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
     if (path === "/api/admin/products" && method === "GET")
       return listProducts(url, env, true);
     if (path === "/api/admin/barcodes" && method === "GET") {
-      const code = url.searchParams.get("code")?.trim() || "";
+      let code = url.searchParams.get("code")?.trim() || "";
+      // Readers on a Spanish keyboard layout can type "-" as "'" or "?".
+      if (/^rdr/i.test(code))
+        code = code
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .replace(/^RDR-?/, "RDR-");
       if (!code || code.length > 80)
         throw new HttpError(400, "Escanea o escribe un código válido.");
       const p = await env.DB.prepare(
@@ -965,7 +1384,7 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
         args.push(likePattern(q), likePattern(q));
       }
       const rows = await env.DB.prepare(
-        "SELECT id,code,channel,customer_name,delivery,subtotal,shipping_cost,status,payment_status,created_at,expires_at FROM orders WHERE " +
+        "SELECT id,code,channel,customer_name,delivery,subtotal,shipping_cost,status,payment_status,payment_method,created_at,expires_at FROM orders WHERE " +
           clauses.join(" AND ") +
           " ORDER BY created_at DESC LIMIT 100",
       )
@@ -1010,6 +1429,11 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       s.shippingCost =
         b.shippingCost === null ? null : int(b.shippingCost, 0, 500000);
       s.reservationHours = int(b.reservationHours, 1, 168);
+      if (b.paymentMode !== undefined) {
+        if (!["both", "online", "reservation"].includes(String(b.paymentMode)))
+          throw new HttpError(400, "Modo de pago inválido.");
+        s.paymentMode = b.paymentMode as PaymentMode;
+      }
       await env.DB.prepare("UPDATE settings SET value=? WHERE key='store'")
         .bind(JSON.stringify(s))
         .run();
@@ -1339,7 +1763,11 @@ export default {
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("X-Frame-Options", "DENY");
-    headers.set("Permissions-Policy", "camera=(),microphone=(),geolocation=()");
+    // The camera is used only by the barcode scanner of the private panel.
+    headers.set(
+      "Permissions-Policy",
+      "camera=(self),microphone=(),geolocation=()",
+    );
     headers.set(
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src https://www.openstreetmap.org; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
@@ -1358,6 +1786,7 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
       (async () => {
+        await reconcilePendingPayments(env);
         await expireReservations(env);
         await env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?")
           .bind(Math.floor(Date.now() / 1000) - 86400)

@@ -28,6 +28,10 @@ export type OrderEmailData = {
   /** null: the shipping cost is still to be agreed with the buyer. */
   shipping: number | null;
   adminUrl: string;
+  /** Defaults to an unpaid reservation. */
+  statusLabel?: string;
+  /** Defaults to "Nuevo pedido". */
+  subjectPrefix?: string;
 };
 type EmailBuilder = {
   from: { name: string; email: string };
@@ -88,7 +92,7 @@ export function chileTime(value: Date | string) {
 
 export function buildOrderEmail(d: OrderEmailData) {
   const subject = headerText(
-    `Nuevo pedido ${headerText(d.code, 40)} - ${headerText(d.customerName)}`,
+    `${headerText(d.subjectPrefix || "Nuevo pedido", 40)} ${headerText(d.code, 40)} - ${headerText(d.customerName)}`,
     200,
   );
   const deliveryLabel =
@@ -109,11 +113,14 @@ export function buildOrderEmail(d: OrderEmailData) {
     lineTotal: i.unitPrice * i.quantity,
   }));
   const dash = (v: string) => (v ? v : "—");
+  const status = d.statusLabel || "Reservado, sin pago";
   const details: [string, string][] = [
     ["Código del pedido", d.code],
     ["Fecha", chileTime(d.createdAt)],
-    ["Estado", "Reservado, sin pago"],
-    ["La reserva vence", chileTime(d.expiresAt)],
+    ["Estado", status],
+    ...(d.statusLabel
+      ? []
+      : ([["La reserva vence", chileTime(d.expiresAt)]] as [string, string][])),
   ];
   const buyer: [string, string][] = [
     ["Nombre", d.customerName],
@@ -179,8 +186,8 @@ export function buildOrderEmail(d: OrderEmailData) {
   ];
   const html = `<!doctype html><html lang="es"><body style="margin:0;padding:24px;background:#ffffff;color:#111;font-family:Arial,Helvetica,sans-serif">
 <div style="max-width:720px;margin:0 auto">
-<h1 style="font-size:20px;margin:0 0 4px">Nuevo pedido ${escapeHtml(d.code)}</h1>
-<p style="margin:0;color:#555">${escapeHtml(STORE_NAME)} · Reservado, sin pago</p>
+<h1 style="font-size:20px;margin:0 0 4px">${escapeHtml(d.subjectPrefix || "Nuevo pedido")} ${escapeHtml(d.code)}</h1>
+<p style="margin:0;color:#555">${escapeHtml(STORE_NAME)} · ${escapeHtml(status)}</p>
 ${section("Pedido", details)}
 ${section("Comprador", buyer)}
 ${section("Entrega", delivery)}

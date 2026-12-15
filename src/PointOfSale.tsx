@@ -8,8 +8,10 @@ import {
   Trash2,
   ArrowRight,
   ScanLine,
+  Camera,
 } from "lucide-react";
 import { api, ApiError } from "./api";
+import { CameraScanner, cleanScan, scanFeedback, useScannerKeys } from "./Scanner";
 import { Cover } from "./components";
 import { displayTitle, formatLabel, money, type Product } from "./types";
 
@@ -43,9 +45,15 @@ function readDraft(): Draft {
 
 export default function PointOfSale({
   changed,
+  incoming = [],
+  onIncomingUsed,
 }: {
   changed: (s: string) => void;
+  /** Codes scanned elsewhere in the panel and sent to the register. */
+  incoming?: string[];
+  onIncomingUsed?: () => void;
 }) {
+  const [camera, setCamera] = useState(false);
   const [initial] = useState(readDraft);
   const [items, setItems] = useState<Line[]>(initial.items);
   const lines = useRef(items);
@@ -149,10 +157,15 @@ export default function PointOfSale({
   }
   async function scan(e: FormEvent) {
     e.preventDefault();
-    if (locked || saleLock.current) return;
     const code = scanner.current?.value.trim() || "";
     if (!code) return;
     scanner.current!.value = "";
+    await enqueue(code);
+  }
+  async function enqueue(raw: string) {
+    if (locked || saleLock.current) return;
+    const code = cleanScan(raw);
+    if (!code) return;
     if (scanQueue.current.length >= 40) {
       setScanErrors((v) => [
         ...v.slice(-4),
@@ -172,7 +185,9 @@ export default function PointOfSale({
             "/api/admin/barcodes?code=" + encodeURIComponent(next),
           );
           add(p);
+          scanFeedback(true);
         } catch (e) {
+          scanFeedback(false);
           setScanErrors((v) => [
             ...v.slice(-4),
             next + ": " + (e as Error).message,
@@ -195,6 +210,17 @@ export default function PointOfSale({
     setError("");
     scanner.current?.focus();
   }
+  // A reader works even when the cursor is not in the scanner field.
+  useScannerKeys((code) => void enqueue(code), !locked && !camera);
+  useEffect(() => {
+    if (!incoming.length || locked) return;
+    const codes = [...incoming];
+    onIncomingUsed?.();
+    (async () => {
+      for (const c of codes) await enqueue(c);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming, locked]);
   const total = items.reduce((n, i) => n + i.p.price * i.qty, 0);
   const units = items.reduce((n, i) => n + i.qty, 0);
   async function sale(e: FormEvent) {
@@ -306,13 +332,33 @@ export default function PointOfSale({
               >
                 <ArrowRight size={19} />
               </button>
+              <button
+                type="button"
+                className="button small outline camera-button"
+                disabled={locked}
+                onClick={() => setCamera(true)}
+              >
+                <Camera size={18} /> Cámara
+              </button>
             </div>
             <p>
               {scanning
                 ? "Procesando códigos…"
-                : "Lector USB o Bluetooth en modo teclado · Enter para añadir"}
+                : "Escanea con el lector (funciona aunque el cursor esté en otro lado) o usa la cámara del celular"}
             </p>
           </form>
+          {camera && (
+            <CameraScanner
+              continuous
+              beep={false}
+              title="Escanear discos para la venta"
+              onScan={(code) => void enqueue(code)}
+              onClose={() => {
+                setCamera(false);
+                requestAnimationFrame(() => scanner.current?.focus());
+              }}
+            />
+          )}
           <div className="scan-feedback" role="status" aria-live="polite">
             {scanMessage && (
               <>

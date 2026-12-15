@@ -3680,3 +3680,122 @@ details > p {
     font-size: clamp(36px, 11vw, 46px);
   }
 }
+
+/* ── Pago en línea (Mercado Pago) ───────────────────────────── */
+.payment-options .pay-badge {
+  border: 1px solid var(--ink);
+  border-radius: 99px;
+  padding: 3px 8px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.order-check.waiting {
+  border-color: var(--ink);
+  animation: pay-pulse 2.4s var(--ease) infinite;
+}
+@keyframes pay-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 28%, transparent);
+  }
+  60% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+.payment-panel {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin-bottom: 18px;
+  padding: 22px 24px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--surface);
+}
+.payment-panel p {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.payment-panel p svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.payment-panel .button {
+  gap: 10px;
+}
+.payment-panel small {
+  color: var(--faded);
+  font-size: 11px;
+}
+.payment-panel.failed {
+  border-color: #d9a441;
+}
+.payment-panel.failed p svg {
+  color: #e5b450;
+}
+@media (prefers-reduced-motion: reduce) {
+  .order-check.waiting {
+    animation: none;
+  }
+}
+
+/* ── Confianza de compra y legibilidad del checkout ─────────── */
+.hero-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #c9c9cd;
+  font-size: 13px;
+}
+.hero-perks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hero-perks svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.checkout-form .delivery-options strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.checkout-form .delivery-options small {
+  font-size: 12px;
+}
+.checkout-form .delivery-options b {
+  font-size: 12px;
+}
+.checkout-form legend {
+  font-size: 14px;
+}
+.checkout-form .checkout-note,
+.checkout-form .consent span {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.checkout-form .checkout-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.checkout-form .checkout-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+@media (max-width: 760px) {
+  .hero-perks {
+    grid-column: 1 / -1;
+    margin-top: 20px;
+    gap: 8px 16px;
+    font-size: 12px;
+  }
+}

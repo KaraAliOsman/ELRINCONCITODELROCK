@@ -31,6 +31,10 @@ import {
   Mail,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
+  Store as StoreIcon,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import { api, readLocal, storeLocal } from "./api";
 import {
@@ -81,7 +85,9 @@ const initialSettings: StoreSettings = {
   reservationHours: 24,
   shippingInfo: "Envíos a todo Chile. Costo y plazo por coordinar.",
   returnInfo: "Escríbenos por Instagram con el número de pedido.",
-  paymentMode: "reservation",
+  paymentMode: "both",
+  onlinePayment: false,
+  reservationPayment: true,
 };
 export function App() {
   const [route, setRoute] = useState(
@@ -406,7 +412,10 @@ export function App() {
             </div>
             <div className="footer-bottom">
               <span>© {new Date().getFullYear()} El Rinconcito del Rock</span>
-              <span>Precios en pesos chilenos</span>
+              <span>
+                Precios en pesos chilenos
+                {cfg.onlinePayment && " · Pagos procesados por Mercado Pago"}
+              </span>
               <a
                 href="/admin"
                 onClick={(e) => {
@@ -454,10 +463,15 @@ export function App() {
               cfg={cfg}
               onBack={() => setCheckout(false)}
               onRefresh={(items) => setBag(items)}
-              onSuccess={(r) => {
+              onSuccess={(r, paymentUrl) => {
                 setBag([]);
-                setBagOpen(false);
+                storeLocal("rdr_bag", []);
                 storeLocal("rdr_last_order", r);
+                if (paymentUrl) {
+                  location.assign(paymentUrl);
+                  return;
+                }
+                setBagOpen(false);
                 navigate("/pedido/" + r.id + "#" + r.token);
               }}
             />
@@ -585,6 +599,26 @@ function Home({
             Explorar catálogo
             <ArrowRight size={19} />
           </a>
+          <ul className="hero-perks" aria-label="Compra en la tienda">
+            {cfg.onlinePayment && (
+              <li>
+                <CreditCard size={16} />
+                Pago seguro con Mercado Pago
+              </li>
+            )}
+            {cfg.pickupEnabled && (
+              <li>
+                <MapPin size={16} />
+                Retiro gratis en {cfg.address}
+              </li>
+            )}
+            {cfg.shippingEnabled && (
+              <li>
+                <Truck size={16} />
+                Envíos a todo Chile
+              </li>
+            )}
+          </ul>
         </div>
         <div className="spotlight" aria-label="Discos destacados">
           {spotlight ? (
@@ -1235,11 +1269,25 @@ function ProductDetail({
             </p>
           )}
           <p>
-            <ShieldCheck size={18} />
+            {cfg.onlinePayment ? (
+              <CreditCard size={18} />
+            ) : (
+              <ShieldCheck size={18} />
+            )}
             <span>
-              El stock se confirma al reservar.
-              <br />
-              Sin cobros automáticos.
+              {cfg.onlinePayment ? (
+                <>
+                  <strong>Pago seguro con Mercado Pago</strong>
+                  <br />
+                  Crédito, débito o saldo · o paga al retirar
+                </>
+              ) : (
+                <>
+                  El stock se confirma al reservar.
+                  <br />
+                  Sin cobros automáticos.
+                </>
+              )}
             </span>
           </p>
         </div>
@@ -1443,10 +1491,18 @@ function Checkout({
   cfg: StoreSettings;
   onBack: () => void;
   onRefresh: (b: BagItem[]) => void;
-  onSuccess: (r: { id: string; code: string; token: string }) => void;
+  onSuccess: (
+    r: { id: string; code: string; token: string },
+    paymentUrl?: string,
+  ) => void;
 }) {
+  const online = !!cfg.onlinePayment,
+    reservable = cfg.reservationPayment !== false || !online;
   const [delivery, setDelivery] = useState<"pickup" | "shipping">(
       cfg.pickupEnabled ? "pickup" : "shipping",
+    ),
+    [payment, setPayment] = useState<"mercadopago" | "reservation">(
+      online ? "mercadopago" : "reservation",
     ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -1484,6 +1540,7 @@ function Checkout({
       region: data.get("region") || "",
       notes: data.get("notes") || "",
       consent: data.get("consent") === "on",
+      payment,
     };
     const serialized = JSON.stringify(payload);
     let attempt = readLocal<{ payload: string; key: string } | null>(
@@ -1504,6 +1561,21 @@ function Checkout({
         },
       );
       storeLocal("rdr_checkout_attempt", null);
+      if (payment === "mercadopago") {
+        try {
+          const pay = await api<{ url: string }>(
+            "/api/orders/" + r.id + "/pay",
+            {
+              method: "POST",
+              headers: { Authorization: "Bearer " + r.token },
+            },
+          );
+          onSuccess(r, pay.url);
+          return;
+        } catch {
+          // The order exists and holds the discs: its page offers to retry.
+        }
+      }
       onSuccess(r);
     } catch (e) {
       setError((e as Error).message);
@@ -1519,8 +1591,9 @@ function Checkout({
       </button>
       <h2>Completa tu pedido</h2>
       <p className="muted">
-        Reservamos tu selección por {cfg.reservationHours} horas. Coordinamos la
-        entrega y el pago contigo.
+        {payment === "mercadopago"
+          ? "Paga de forma segura con Mercado Pago. Tus discos quedan apartados mientras completas el pago."
+          : `Reservamos tu selección por ${cfg.reservationHours} horas. Coordinamos la entrega y el pago contigo.`}
       </p>
       <fieldset>
         <legend>1. Tus datos</legend>
@@ -1660,6 +1733,45 @@ function Checkout({
           </div>
         )}
       </fieldset>
+      {online && reservable && (
+        <fieldset>
+          <legend>3. Pago</legend>
+          <div className="delivery-options payment-options">
+            <label className={payment === "mercadopago" ? "checked" : ""}>
+              <input
+                type="radio"
+                name="payment"
+                value="mercadopago"
+                checked={payment === "mercadopago"}
+                onChange={() => setPayment("mercadopago")}
+              />
+              <CreditCard size={21} />
+              <span>
+                <strong>Pagar ahora con Mercado Pago</strong>
+                <small>Tarjeta de crédito, débito o saldo Mercado Pago</small>
+              </span>
+              <b className="pay-badge">Recomendado</b>
+            </label>
+            <label className={payment === "reservation" ? "checked" : ""}>
+              <input
+                type="radio"
+                name="payment"
+                value="reservation"
+                checked={payment === "reservation"}
+                onChange={() => setPayment("reservation")}
+              />
+              <StoreIcon size={21} />
+              <span>
+                <strong>Reservar y pagar después</strong>
+                <small>
+                  Te apartamos los discos {cfg.reservationHours} h y
+                  coordinamos el pago
+                </small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      )}
       <label>
         ¿Algo que debamos saber? <span className="muted">(opcional)</span>
         <textarea
@@ -1707,7 +1819,10 @@ function Checkout({
           <a href="/privacidad" target="_blank" rel="noopener">
             política de privacidad
           </a>
-          . Entiendo que esta reserva no realiza un cobro.
+          .
+          {payment === "mercadopago"
+            ? " El cobro lo procesa Mercado Pago; este sitio no recibe los datos de tu tarjeta."
+            : " Entiendo que esta reserva no realiza un cobro."}
         </span>
       </label>
       {error && (
@@ -1720,12 +1835,24 @@ function Checkout({
         disabled={busy || refreshing || stockError || !bag.length}
       >
         {busy
-          ? "Reservando tus discos…"
+          ? payment === "mercadopago"
+            ? "Abriendo Mercado Pago…"
+            : "Reservando tus discos…"
           : refreshing
             ? "Confirmando stock…"
-            : "Confirmar mi reserva"}
+            : payment === "mercadopago"
+              ? `Pagar ${money(subtotal + (delivery === "shipping" ? cfg.shippingCost || 0 : 0))} con Mercado Pago`
+              : "Confirmar mi reserva"}
         {busy ? <Disc3 className="spin" size={19} /> : <ArrowRight size={19} />}
       </button>
+      {payment === "mercadopago" &&
+        delivery === "shipping" &&
+        cfg.shippingCost === null && (
+          <p className="checkout-note">
+            <Truck size={15} /> Pagas ahora los discos. El costo del despacho
+            se confirma contigo y se paga aparte.
+          </p>
+        )}
       <p className="checkout-note">
         <ShieldCheck size={15} /> Tus datos se usan solo para gestionar este
         pedido.
@@ -1745,23 +1872,56 @@ function OrderPage({
   const [order, setOrder] = useState<Order | null>(null),
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false),
-    [refresh, setRefresh] = useState(0);
+    [refresh, setRefresh] = useState(0),
+    [paying, setPaying] = useState(false),
+    [payError, setPayError] = useState("");
   const last = readLocal<{ id: string; token: string } | null>(
     "rdr_last_order",
     null,
   );
   const token = route.split("#")[1] || (last?.id === id ? last.token : "");
+  // Mercado Pago sends the buyer back with ?pago=aprobado|pendiente|rechazado.
+  // That return never confirms anything: the server asks Mercado Pago.
+  const returned = new URLSearchParams(
+    route.split("#")[0].split("?")[1] || "",
+  ).get("pago");
   useEffect(() => {
     if (!token) {
-      setError("Abre el enlace privado que recibiste al reservar tu pedido.");
+      setError("Abre el enlace privado que recibiste al hacer tu pedido.");
       return;
     }
-    api<Order>("/api/orders/" + id, {
+    const sync = returned || refresh > 0 ? "?sync=1" : "";
+    api<Order>("/api/orders/" + id + sync, {
       headers: { Authorization: "Bearer " + token },
     })
       .then(setOrder)
       .catch((e) => setError(e.message));
   }, [id, token, refresh]);
+  const awaitingPayment =
+    !!order &&
+    order.status === "pending" &&
+    order.payment_status === "unpaid" &&
+    order.payment_method === "mercadopago";
+  // After an approved return, the notification may take a few seconds.
+  useEffect(() => {
+    if (returned !== "aprobado" || !awaitingPayment || refresh >= 8) return;
+    const t = setTimeout(() => setRefresh((n) => n + 1), 3000);
+    return () => clearTimeout(t);
+  }, [returned, awaitingPayment, refresh]);
+  async function pay() {
+    setPaying(true);
+    setPayError("");
+    try {
+      const r = await api<{ url: string }>("/api/orders/" + id + "/pay", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      location.assign(r.url);
+    } catch (e) {
+      setPayError((e as Error).message);
+      setPaying(false);
+    }
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(
@@ -1786,14 +1946,20 @@ function OrderPage({
       ) : (
         <>
           <div className="order-heading">
-            <div className="order-check">
-              <Check size={36} />
+            <div
+              className={`order-check ${awaitingPayment ? "waiting" : ""}`}
+            >
+              {awaitingPayment ? <CreditCard size={34} /> : <Check size={36} />}
             </div>
             <div>
               <h1>
                 {["expired", "cancelled"].includes(order.status)
                   ? "Estado del pedido"
-                  : "Pedido registrado"}
+                  : order.payment_status === "paid"
+                    ? "¡Pago recibido!"
+                    : awaitingPayment
+                      ? "Falta completar el pago"
+                      : "Pedido registrado"}
               </h1>
               <p>
                 Pedido <strong>{order.code}</strong> ·{" "}
@@ -1803,10 +1969,75 @@ function OrderPage({
           </div>
           <div className="order-columns">
             <div>
+              {awaitingPayment && (
+                <div
+                  className={`payment-panel ${returned === "rechazado" ? "failed" : ""}`}
+                >
+                  {returned === "rechazado" ? (
+                    <p>
+                      <AlertTriangle size={18} /> Mercado Pago no aprobó el
+                      pago. No se hizo ningún cobro: puedes intentarlo con otro
+                      medio.
+                    </p>
+                  ) : returned === "aprobado" && refresh < 8 ? (
+                    <p>
+                      <Disc3 className="spin" size={18} /> Estamos confirmando
+                      tu pago con Mercado Pago…
+                    </p>
+                  ) : (
+                    <p>
+                      Tus discos están apartados hasta las{" "}
+                      <strong>
+                        {new Date(order.expires_at).toLocaleTimeString(
+                          "es-CL",
+                          {
+                            timeZone: "America/Santiago",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          },
+                        )}
+                      </strong>
+                      . Completa el pago para confirmar el pedido.
+                    </p>
+                  )}
+                  <button
+                    className="button red"
+                    disabled={paying}
+                    onClick={() => void pay()}
+                  >
+                    {paying ? (
+                      <>
+                        Abriendo Mercado Pago… <Disc3 className="spin" size={18} />
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard size={18} /> Pagar{" "}
+                        {money(order.subtotal + (order.shipping_cost ?? 0))} con
+                        Mercado Pago
+                      </>
+                    )}
+                  </button>
+                  {payError && (
+                    <div className="error" role="alert">
+                      {payError}
+                    </div>
+                  )}
+                  <small>
+                    Pago procesado por Mercado Pago. Este sitio no recibe los
+                    datos de tu tarjeta.
+                  </small>
+                </div>
+              )}
               <div className="order-status">
-                <span className="status-tag">{statusName[order.status]}</span>
+                <span className="status-tag">
+                  {order.payment_status === "paid" && order.status === "confirmed"
+                    ? "Pagado"
+                    : statusName[order.status]}
+                </span>
                 <p>
-                  {order.status === "pending"
+                  {awaitingPayment
+                    ? "El pedido se confirma automáticamente cuando Mercado Pago aprueba el pago."
+                    : order.status === "pending"
                     ? `Tu selección está reservada hasta el ${new Date(order.expires_at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "medium", timeStyle: "short" }).replace(/\.$/, "")}. Escribe a la tienda con tu número de pedido para coordinar el pago y la entrega.`
                     : order.status === "expired"
                       ? "La reserva venció y los discos volvieron a estar disponibles. Puedes crear un nuevo pedido."
@@ -1818,7 +2049,12 @@ function OrderPage({
                             ? "Tus discos están listos. Coordina tu retiro en Freire 1119."
                             : order.status === "completed"
                               ? "Pedido entregado. Que tus discos suenen mucho."
-                              : "Tu pedido está confirmado. La tienda prepara tus discos."}
+                              : order.payment_status === "paid" &&
+                                  order.payment_method === "mercadopago"
+                                ? order.delivery === "pickup"
+                                  ? "Pagaste con Mercado Pago. Preparamos tus discos y te avisamos cuando estén listos para retirar en Freire 1119."
+                                  : "Pagaste con Mercado Pago. Preparamos tus discos y coordinamos el despacho contigo."
+                                : "Tu pedido está confirmado. La tienda prepara tus discos."}
                 </p>
                 {order.tracking && (
                   <p>
@@ -1869,10 +2105,14 @@ function OrderPage({
                 <p>
                   Pago:{" "}
                   {order.payment_status === "paid"
-                    ? "Recibido"
+                    ? order.payment_method === "mercadopago"
+                      ? "Recibido vía Mercado Pago"
+                      : "Recibido"
                     : order.payment_status === "refunded"
                       ? "Reembolsado"
-                      : "Por coordinar con la tienda"}
+                      : awaitingPayment
+                        ? "Pendiente en Mercado Pago"
+                        : "Por coordinar con la tienda"}
                 </p>
               </div>
             </div>
@@ -1907,9 +2147,9 @@ function OrderPage({
               </button>
               <button
                 className="text-link"
-                onClick={() => setRefresh((n) => n + 1)}
+                onClick={() => setRefresh((n) => Math.max(n, 8) + 1)}
               >
-                Actualizar estado <ArrowRight size={15} />
+                <RefreshCw size={15} /> Actualizar estado
               </button>
               <p className="private-note">
                 <ShieldCheck size={16} /> Tu enlace es privado. Guárdalo para
@@ -2122,7 +2362,9 @@ function InfoPage({ page, cfg }: { page: string; cfg: StoreSettings }) {
   const faqs = [
     [
       "¿Cómo hago un pedido?",
-      `Agrega discos a la bolsa, elige retiro o despacho y completa tus datos. Al confirmar, tu selección queda reservada por ${cfg.reservationHours} horas. Contacta a la tienda con tu número de pedido para coordinar el pago y la entrega.`,
+      cfg.onlinePayment
+        ? "Agrega discos a la bolsa, elige retiro o despacho, completa tus datos y paga con Mercado Pago. Recibirás el número de pedido y un enlace privado para seguir su estado."
+        : `Agrega discos a la bolsa, elige retiro o despacho y completa tus datos. Al confirmar, tu selección queda reservada por ${cfg.reservationHours} horas. Contacta a la tienda con tu número de pedido para coordinar el pago y la entrega.`,
     ],
     [
       "¿Puedo retirar en tienda?",
@@ -2131,7 +2373,9 @@ function InfoPage({ page, cfg }: { page: string; cfg: StoreSettings }) {
     ["¿Hacen envíos?", cfg.shippingInfo],
     [
       "¿Cómo pago?",
-      "La tienda funciona con pedidos y reservas. El pago se coordina directamente con el negocio; no se solicitan datos de tarjetas en este sitio. Tu pedido se confirma después de registrar el pago recibido.",
+      cfg.onlinePayment
+        ? "Puedes pagar en línea con Mercado Pago (tarjeta de crédito, débito o saldo Mercado Pago). El pago se hace en Mercado Pago: este sitio no recibe los datos de tu tarjeta. El pedido se confirma automáticamente cuando Mercado Pago aprueba el pago. También puedes reservar y pagar en la tienda."
+        : "La tienda funciona con pedidos y reservas. El pago se coordina directamente con el negocio; no se solicitan datos de tarjetas en este sitio. Tu pedido se confirma después de registrar el pago recibido.",
     ],
     [
       "¿Las fotos son del ejemplar?",
@@ -2211,10 +2455,11 @@ function InfoPage({ page, cfg }: { page: string; cfg: StoreSettings }) {
         <div className="prose">
           <h2>Pedidos y reservas</h2>
           <p>
-            La confirmación del formulario crea una reserva de stock por{" "}
-            {cfg.reservationHours} horas. La reserva no equivale a un pago ni a
-            una compra confirmada. Los pedidos no confirmados se liberan al
-            vencer.
+            Al pagar con Mercado Pago, los discos quedan apartados mientras
+            completas el pago y el pedido se confirma cuando Mercado Pago lo
+            aprueba. Si eliges reservar, el stock queda apartado por{" "}
+            {cfg.reservationHours} horas; la reserva no equivale a un pago ni a
+            una compra confirmada. Los pedidos no pagados se liberan al vencer.
           </p>
           <h2>Precios y disponibilidad</h2>
           <p>
@@ -2232,9 +2477,11 @@ function InfoPage({ page, cfg }: { page: string; cfg: StoreSettings }) {
           </p>
           <h2>Pago y entrega</h2>
           <p>
-            Los medios de pago se coordinan directamente con el negocio. El
-            sitio no procesa tarjetas. El retiro se coordina en {cfg.address},{" "}
-            {cfg.city}. {cfg.shippingInfo}
+            Los pagos en línea los procesa Mercado Pago; el sitio no recibe ni
+            guarda datos de tarjetas. Los reembolsos de pagos en línea se
+            realizan al mismo medio de pago. También puedes pagar en la tienda
+            al retirar. El retiro se coordina en {cfg.address}, {cfg.city}.{" "}
+            {cfg.shippingInfo}
           </p>
           <h2>Cambios, devoluciones y problemas</h2>
           <p>

@@ -17,9 +17,12 @@
     "covers:refresh": "node scripts/clear-illustrative-artwork.mjs && node scripts/enrich-covers.mjs && node scripts/apply-cover-edition-aliases.mjs && node scripts/enrich-covers-musicbrainz.mjs && node scripts/search-discogs-covers.mjs && node scripts/apply-discogs-covers.mjs && node scripts/apply-cached-cover-spelling-matches.mjs && node scripts/fill-missing-artwork.mjs && node scripts/optimize-cover-assets.mjs",
     "verify:artwork": "node scripts/verify-artwork.mjs",
     "test": "node scripts/test-store.mjs",
+    "test:payments": "node scripts/test-payments.mjs",
     "test:ci": "node scripts/ci-verify.mjs"
   },
   "dependencies": {
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
