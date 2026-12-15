@@ -39,6 +39,8 @@ export interface StoreSettings {
   onlinePayment?: boolean;
   /** Computed by the server: reserving without paying online is allowed. */
   reservationPayment?: boolean;
+  /** Temporary notice (read-only catalogue while the database is limited). */
+  notice?: string;
 }
 export interface OrderItem {
   product_id: string;

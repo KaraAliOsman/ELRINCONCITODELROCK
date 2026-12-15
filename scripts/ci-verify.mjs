@@ -41,6 +41,7 @@ await writeFile(
     mockPort +
     "\nOPENROUTER_API_KEY=mock-" +
     crypto.randomBytes(8).toString("hex") +
+    "\nEDGE_CACHE=off" +
     "\nOPENROUTER_BASE=http://127.0.0.1:" +
     aiPort +
     "\n",

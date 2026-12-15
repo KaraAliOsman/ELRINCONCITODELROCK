@@ -118,7 +118,10 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
         });
     };
     refresh();
-    const t = setInterval(refresh, 30000);
+    // Every 2 min and only while visible: the summary scans the inventory.
+    const t = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 120000);
     return () => clearInterval(t);
   }, [logged, revision]);
   useEffect(() => {

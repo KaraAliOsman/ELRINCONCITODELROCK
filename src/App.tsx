@@ -244,6 +244,11 @@ export function App() {
               </span>
             )}
           </div>
+          {cfg.notice && (
+            <div className="store-notice" role="status">
+              {cfg.notice}
+            </div>
+          )}
           <header className="header">
             <nav className="desktop-nav" aria-label="Navegación principal">
               {link("/tienda?format=vinilo", "Vinilos")}

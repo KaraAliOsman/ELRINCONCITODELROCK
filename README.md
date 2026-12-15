@@ -77,7 +77,7 @@ Las imágenes subidas se optimizan en el navegador y se almacenan en D1, hasta 5
 
 ## Operación
 
-Mantener abierto el panel para revisar pedidos; el resumen se actualiza cada 30 segundos. Confirmar pago solo tras verificarlo. Para despacho, registrar el costo acordado antes de confirmar, y luego courier/seguimiento. Las reservas vencidas se liberan cada 15 minutos y también al consultar pedidos o gestionar nuevas reservas.
+Mantener abierto el panel para revisar pedidos; el resumen se actualiza cada 2 minutos. Confirmar pago solo tras verificarlo. Para despacho, registrar el costo acordado antes de confirmar, y luego courier/seguimiento. Las reservas vencidas se liberan cada 15 minutos y también al consultar pedidos o gestionar nuevas reservas.
 
 Registrar las ventas presenciales en el panel para que se descuente su stock. Para editar en Excel, exportar el CSV del panel, modificar únicamente `price` y `stock` y conservar `id` y `version`. Una fila que cambió durante la edición se rechaza sin sobrescribir esa venta.
 
