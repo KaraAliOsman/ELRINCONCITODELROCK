@@ -1728,7 +1728,7 @@ async function page(req: Request, env: AppEnv) {
     "@type": "MusicStore",
     name: env.STORE_NAME,
     url: url.origin,
-    image: url.origin + "/assets/logo.jpg",
+    image: url.origin + "/assets/logo.png",
     address: {
       "@type": "PostalAddress",
       streetAddress: "Freire 1119",
