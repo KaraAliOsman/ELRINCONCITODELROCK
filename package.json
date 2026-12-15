@@ -18,6 +18,8 @@
     "verify:artwork": "node scripts/verify-artwork.mjs",
     "test": "node scripts/test-store.mjs",
     "test:payments": "node scripts/test-payments.mjs",
+    "test:excel": "node scripts/test-excel-sync.mjs",
+    "test:assistant": "node scripts/test-assistant.mjs",
     "test:ci": "node scripts/ci-verify.mjs"
   },
   "dependencies": {
@@ -26,7 +28,9 @@
     "jsbarcode": "^3.12.3",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "read-excel-file": "^9.3.28",
+    "write-excel-file": "^4.1.17"
   },
   "devDependencies": {
     "@types/jsbarcode": "^3.11.4",

@@ -6,7 +6,7 @@ export function Record({ className = "" }: { className?: string }) {
   return (
     <div className={"record " + className} aria-hidden="true">
       <div className="record-label">
-        <img src="/assets/logo.jpg" alt="" width="150" height="150" />
+        <img src="/assets/logo.webp" alt="" width="150" height="150" />
         <i />
       </div>
     </div>
@@ -16,7 +16,7 @@ export function Logo() {
   return (
     <img
       className="brand"
-      src="/assets/logo.jpg"
+      src="/assets/logo.webp"
       alt="El Rinconcito del Rock"
       width="150"
       height="150"
@@ -150,8 +150,9 @@ export function ProductCard({
   priority?: boolean;
 }) {
   return (
-    <article className="product-card">
+    <article className={`product-card is-${p.format}`}>
       <div className="product-art">
+        {p.format === "vinilo" && <Record className="card-record" />}
         <a
           className="art-button"
           href={"/disco/" + p.slug}

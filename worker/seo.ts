@@ -106,8 +106,8 @@ export function storeSchema(siteUrl: string, store: StoreInfo) {
         "@id": siteUrl + "/#tienda",
         name: store.name,
         url: siteUrl + "/",
-        logo: siteUrl + "/assets/logo.jpg",
-        image: [siteUrl + "/social-cover.png", siteUrl + "/assets/logo.jpg"],
+        logo: siteUrl + "/assets/logo.png",
+        image: [siteUrl + "/social-cover.png", siteUrl + "/assets/logo.png"],
         description: PAGE_META["/"].description,
         address: {
           "@type": "PostalAddress",

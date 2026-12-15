@@ -1,0 +1,506 @@
+/*
+ * El Rinconcito del Rock — tienda de música.
+ * Layout reference: Urban Outfitters Music Shop (Mobbin): tall condensed caps,
+ * hairline rules, small uppercase arrow links, records beside their sleeves.
+ * Colour comes from the brand badge: ink, off-white and greys. The album
+ * covers are the only colour on the page.
+ * Loaded after styles.css; re-skins the storefront only (not the admin).
+ */
+.storefront,
+dialog.modal {
+  --ink: #141414;
+  --paper: #f3f1e8;
+  --surface: #e9e6da;
+  --line: #d6d2c3;
+  --faded: #595750;
+  --red: #141414;
+  --green: #2c6a43;
+  --accent: #141414;
+  --condensed: Barlow, "Arial Narrow", sans-serif;
+  color-scheme: light;
+}
+.storefront {
+  background: var(--paper);
+  color: var(--ink);
+}
+html:has(.storefront) {
+  background: #f3f1e8;
+  scrollbar-color: #9a978c #e9e6da;
+}
+.storefront ::selection,
+dialog.modal ::selection {
+  background: var(--accent);
+  color: #fff;
+}
+.storefront :focus-visible,
+dialog.modal :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* ── Cinta y cabecera ──────────────────────────────────────── */
+.storefront .top-strip {
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+.storefront .top-strip a,
+.storefront .top-strip span {
+  color: #fff;
+}
+.storefront .header {
+  background: #fbfaf5;
+  border-bottom: 1px solid var(--ink);
+}
+.storefront .desktop-nav a {
+  color: var(--ink);
+  font-weight: 500;
+}
+.storefront .desktop-nav a:hover,
+.storefront .desktop-nav a[aria-current="page"] {
+  color: var(--accent);
+}
+.storefront .icon-button {
+  color: var(--ink);
+}
+
+/* ── Titulares: condensada alta en azul ────────────────────── */
+.storefront h1,
+.storefront .section-head h2 {
+  font-family: var(--condensed);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  color: var(--accent);
+}
+.storefront .eyebrow:has(+ h1),
+.storefront .eyebrow:has(+ h2) {
+  display: none;
+}
+.storefront .hero h1 {
+  font-size: clamp(4rem, 10vw, 6rem);
+  line-height: 0.86;
+}
+.storefront .hero h1 span {
+  color: var(--accent);
+}
+.storefront .hero-description {
+  color: var(--faded);
+  font-size: 17px;
+  max-width: 34ch;
+}
+
+/* Datos de compra: fila en mayúscula separada por reglas azules */
+.storefront .hero-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin-top: 34px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  border-top: 1px solid var(--accent);
+}
+.storefront .hero-perks li {
+  padding: 12px 18px 0 0;
+  margin-right: 18px;
+}
+.storefront .hero-perks li + li {
+  border-left: 1px solid var(--accent);
+  padding-left: 18px;
+}
+.storefront .hero-perks svg {
+  color: var(--accent);
+}
+
+/* ── Botones ───────────────────────────────────────────────── */
+.storefront .button,
+dialog.modal .button {
+  border-radius: 2px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition:
+    background-color 160ms,
+    color 160ms,
+    border-color 160ms;
+}
+.storefront .button.red,
+.storefront .hero-copy > .button,
+dialog.modal .button.red {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.storefront .button.red:hover,
+.storefront .hero-copy > .button:hover,
+dialog.modal .button.red:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.storefront .button.outline,
+dialog.modal .button.outline {
+  background: transparent;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+/* Enlaces de texto: mayúscula, subrayado, flecha */
+.storefront .text-link,
+.storefront .underlined-link {
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.storefront .text-link:hover,
+.storefront .underlined-link:hover {
+  color: var(--accent);
+}
+
+/* ── Secciones: título azul sobre regla azul ───────────────── */
+.storefront .section-head {
+  align-items: flex-end;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--accent);
+}
+.storefront .section-head h2 {
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 0.95;
+}
+.storefront .home-tabs button {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.storefront .home-tabs button.selected,
+.storefront .home-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ── Fichas: el vinilo al lado de su funda ─────────────────── */
+.storefront .product-art {
+  background: transparent;
+  overflow: visible;
+  isolation: isolate;
+}
+.storefront .product-art .art-button {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  box-shadow: 0 10px 22px -14px rgba(20, 20, 20, 0.55);
+}
+.storefront .is-vinilo .product-art .art-button,
+.storefront .is-cd .product-art .art-button {
+  width: 76%;
+  height: 76%;
+  margin-top: 12%;
+}
+.storefront .card-record {
+  position: absolute;
+  z-index: 0;
+  width: 70%;
+  top: 15%;
+  left: 28%;
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .storefront .product-card:hover .card-record {
+    transform: translateX(6%) rotate(90deg);
+  }
+}
+.storefront .is-cd .product-art .art-button::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.34),
+    rgba(255, 255, 255, 0.06) 60%,
+    rgba(0, 0, 0, 0.16)
+  );
+  border-right: 1px solid rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+.storefront .format-tag {
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.storefront .product-caption h3 {
+  color: var(--ink);
+}
+.storefront .title-button {
+  color: var(--faded);
+  font-style: italic;
+}
+.storefront .product-price > strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.storefront .add-button {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+.storefront .add-button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.storefront .last-copy {
+  color: var(--accent);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.storefront .sold-out {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-weight: 600;
+}
+.storefront .favorite-button {
+  background: rgba(243, 241, 232, 0.92);
+  color: var(--ink);
+}
+.storefront .favorite-button.saved,
+.storefront .square-button.saved {
+  color: var(--accent);
+}
+
+/* ── Destacado ─────────────────────────────────────────────── */
+.storefront .spotlight-cover {
+  box-shadow: 0 18px 36px -20px rgba(20, 20, 20, 0.6);
+}
+.storefront .spotlight-description strong {
+  font-family: var(--condensed);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 24px;
+  color: var(--accent);
+}
+
+/* ── Campos ────────────────────────────────────────────────── */
+.storefront .search-box {
+  background: #fbfaf5;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+.storefront .search-box input:not([type="checkbox"]):not([type="radio"]) {
+  background: none;
+  border: 0;
+}
+.storefront input:not([type="checkbox"]):not([type="radio"]),
+.storefront select,
+.storefront textarea,
+dialog.modal input:not([type="checkbox"]):not([type="radio"]),
+dialog.modal select,
+dialog.modal textarea {
+  background: #fbfaf5;
+  color: var(--ink);
+  border: 1px solid #bdb8a6;
+  border-radius: 2px;
+}
+.storefront input::placeholder,
+dialog.modal input::placeholder,
+dialog.modal textarea::placeholder {
+  color: #77746a;
+}
+
+/* ── Textos que el tema oscuro fijaba en gris claro ────────── */
+.storefront .spotlight-description span,
+.storefront .sleeve > small,
+.storefront .catalogue-heading > .text-link,
+.storefront .browse-tile .text-link {
+  color: var(--faded);
+}
+.storefront .delivery-info strong {
+  color: var(--ink);
+}
+.storefront .error,
+dialog.modal .error {
+  color: #8f1f0c;
+  background: #fbe3da;
+  border-color: #e2a18f;
+}
+
+/* ── Bolsa / checkout ──────────────────────────────────────── */
+dialog.modal {
+  color: var(--ink);
+}
+dialog.modal .modal-inner {
+  background: #fbfaf5;
+}
+dialog.modal::backdrop {
+  background: rgba(20, 20, 20, 0.42);
+  backdrop-filter: blur(2px);
+}
+dialog.modal h2 {
+  font-family: var(--condensed);
+  text-transform: uppercase;
+  color: var(--accent);
+  font-size: 34px;
+}
+dialog.modal .delivery-options label.checked {
+  border-color: var(--accent);
+  background: #ece9dd;
+}
+dialog.modal .pay-badge {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.storefront .payment-panel {
+  background: #fbfaf5;
+  border-color: var(--accent);
+}
+.storefront .order-check {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ── Pie ───────────────────────────────────────────────────── */
+.storefront footer {
+  background: var(--paper);
+  border-top: 1px solid var(--accent);
+}
+.storefront footer,
+.storefront footer a,
+.storefront footer strong {
+  color: var(--ink);
+}
+.storefront footer .eyebrow {
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .storefront .hero h1 {
+    font-size: clamp(3.4rem, 19vw, 5rem);
+    white-space: normal;
+  }
+  .storefront .hero h1 br,
+  .storefront .hero h1 span {
+    display: block;
+  }
+  .storefront .hero-perks {
+    flex-direction: column;
+  }
+  .storefront .hero-perks li,
+  .storefront .hero-perks li + li {
+    border-left: 0;
+    padding: 10px 0 0;
+    margin: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storefront .card-record,
+  .storefront .button {
+    transition: none;
+  }
+}
+
+/* Logo: recorte circular transparente, sin aro blanco ni sombra gris */
+.storefront .brand,
+.storefront .header .brand {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(20, 20, 20, 0.22));
+}
+.storefront footer .brand {
+  filter: none;
+}
+
+/* ── Explorar por estilo: tarjeta clara con la carátula inclinada ── */
+.storefront .browse-tile {
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  color: var(--ink);
+  min-height: 240px;
+  transition: background-color 200ms;
+}
+.storefront .browse-tile h2 {
+  font-family: var(--condensed);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: clamp(36px, 4.4vw, 56px);
+  line-height: 0.9;
+  color: var(--ink);
+}
+.storefront .browse-tile .text-link {
+  color: var(--ink);
+}
+.storefront .browse-tile > img {
+  opacity: 1;
+  width: 40%;
+  right: 6%;
+  bottom: -18%;
+  transform: rotate(-7deg);
+  box-shadow: 0 18px 30px -16px rgba(20, 20, 20, 0.6);
+  transition: transform 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .storefront .browse-tile:hover {
+    background: #e2dece;
+  }
+  .storefront .browse-tile:hover > img {
+    transform: translateY(-10%) rotate(-3deg);
+  }
+}
+
+/* Textos grises claros heredados del tema oscuro */
+.storefront .store-visit span,
+.storefront .store-visit p,
+.storefront .visit-copy p,
+.storefront .footer-bottom span,
+.storefront .footer-bottom a,
+.storefront footer p {
+  color: var(--faded);
+}
+.storefront .store-visit h2 span {
+  color: var(--faded);
+}
+
+/* Ficha del disco: artista y disponibilidad legibles */
+.detail-artist {
+  color: var(--faded) !important;
+  font-weight: 600;
+}
+.availability {
+  color: var(--green) !important;
+  font-weight: 600;
+}
+
+/* Página del pedido */
+.storefront .order-status p,
+.storefront .order-status {
+  color: var(--ink);
+}
+.storefront .order-status {
+  background: var(--surface);
+}
+.storefront .payment-panel p {
+  display: block;
+}
+.storefront .payment-panel p svg {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-right: 8px;
+}

@@ -19,6 +19,7 @@ import {
   wwwRedirect,
 } from "./seo";
 import { notifyOwner } from "./order-email";
+import { AssistantError, applyAction, chat, type AssistantEnv } from "./assistant";
 import { SPOTLIGHT_IDS } from "../src/seo";
 import {
   MpError,
@@ -34,7 +35,8 @@ import {
 } from "./mercadopago";
 
 type AppEnv = Env &
-  MpEnv & {
+  MpEnv &
+  Omit<AssistantEnv, "DB"> & {
     ADMIN_PASSWORD: string;
     SESSION_SECRET: string;
     OWNER_EMAIL?: string;
@@ -1574,8 +1576,96 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
         },
       );
     }
+    if (path === "/api/admin/assistant" && method === "POST") {
+      await rateLimit(req, env, "assistant", 150);
+      const b = await body(req);
+      try {
+        return json(await chat(env, b.messages, url.origin));
+      } catch (e) {
+        if (e instanceof AssistantError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
+    }
+    if (path === "/api/admin/assistant/apply" && method === "POST") {
+      const b = await body(req);
+      try {
+        return json(await applyAction(env, b.action));
+      } catch (e) {
+        if (e instanceof AssistantError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
+    }
+    if (path === "/api/admin/inventory/snapshot" && method === "GET") {
+      // Everything the Excel sync needs to compare, in one compact read.
+      await expireReservations(env);
+      const [products, reserved] = await env.DB.batch([
+        env.DB.prepare(
+          "SELECT id,artist,title,format,content,language,price,stock,active,version,source FROM products ORDER BY id",
+        ),
+        env.DB.prepare(
+          "SELECT i.product_id AS id,SUM(i.quantity) AS units FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.channel='web' AND o.status IN ('pending','confirmed','ready') GROUP BY i.product_id",
+        ),
+      ]);
+      const held = new Map(
+        (reserved.results as { id: string; units: number }[]).map((r) => [
+          r.id,
+          r.units,
+        ]),
+      );
+      return json({
+        products: (products.results as { id: string }[]).map((p) => ({
+          ...p,
+          reserved: held.get(p.id) || 0,
+        })),
+      });
+    }
+    if (path === "/api/admin/products/batch" && method === "POST") {
+      // New discs from the Excel sync, a few per request (D1 Free: 50 queries).
+      const b = await body(req);
+      if (!Array.isArray(b.products) || b.products.length < 1 || b.products.length > 15)
+        throw new HttpError(400, "Crea entre 1 y 15 discos por lote.");
+      const statements: D1PreparedStatement[] = [];
+      const created: string[] = [];
+      for (const raw of b.products) {
+        const artist = text(raw?.artist, 200),
+          title = text(raw?.title, 300),
+          format = text(raw?.format, 20),
+          language = text(raw?.language, 5) || "es";
+        if (!artist || !title || !["vinilo", "cd"].includes(format) || !["es", "en"].includes(language))
+          throw new HttpError(400, "Hay un disco nuevo con datos incompletos.");
+        const price = int(raw.price, 1, 20000000),
+          stock = int(raw.stock, 0, 100000);
+        const id = "nuevo-" + crypto.randomUUID().slice(0, 8);
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO products(id,slug,artist,title,format,content,language,category,price,stock,image,description,featured,active,search_text,source) VALUES(?,?,?,?,?,?,?,?,?,?,'','',0,1,?,?)",
+          ).bind(
+            id,
+            normal(artist + " " + title).replaceAll(" ", "-") + "-" + format + "-" + id,
+            artist,
+            title,
+            format,
+            text(raw.content, 40) || "1 " + format.toUpperCase(),
+            language,
+            language === "es" ? "En español" : "Internacional",
+            price,
+            stock,
+            normal(artist + " " + title + " " + text(raw.content, 40)),
+            "Excel · " + text(raw.sheet, 60),
+          ),
+          env.DB.prepare(
+            "INSERT INTO stock_movements(product_id,delta,reason) VALUES(?,?,'Sincronización Excel')",
+          ).bind(id, stock),
+        );
+        created.push(id);
+      }
+      await env.DB.batch(statements);
+      return json({ created: created.length }, 201);
+    }
     if (path === "/api/admin/import" && method === "POST") {
       const b = await body(req);
+      const reason =
+        b.reason === "excel" ? "Sincronización Excel" : "Importación CSV";
       if (
         !Array.isArray(b.rows) ||
         b.rows.length > IMPORT_BATCH_SIZE ||
@@ -1597,8 +1687,8 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
           version = int(row.version, 1, 100000000);
         statements.push(
           env.DB.prepare(
-            "INSERT INTO stock_movements(product_id,delta,reason) SELECT id,?-stock,'Importación CSV' FROM products WHERE id=? AND version=?",
-          ).bind(stock, id, version),
+            "INSERT INTO stock_movements(product_id,delta,reason) SELECT id,?-stock,? FROM products WHERE id=? AND version=? AND stock<>?",
+          ).bind(stock, reason, id, version, stock),
         );
         statements.push(
           env.DB.prepare(

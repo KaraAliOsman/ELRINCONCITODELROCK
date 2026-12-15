@@ -54,6 +54,8 @@ En otra terminal, `npm test` prueba el Worker de `http://127.0.0.1:8787`. Las pr
 
 Worker: `el-rinconcito-del-rock`. D1: `rinconcito-db`. Recursos y enlaces configurados en `wrangler.jsonc`.
 
+Asistente del panel: secreto `OPENROUTER_API_KEY` (OpenRouter, modelo `openrouter/free`; opcional `OPENROUTER_MODEL`). Sin él, Bloub avisa que no está configurado. Las acciones que cambian inventario solo se aplican tras confirmación del dueño (`worker/assistant.ts`).
+
 Secretos del Worker de pagos: `MP_ACCESS_TOKEN` (Access Token de producción de Mercado Pago) y `MP_WEBHOOK_SECRET` (firma secreta de Webhooks), cargados con `wrangler secret put`. Sin `MP_ACCESS_TOKEN` la tienda funciona solo con reservas.
 
 Secretos del Worker: `ADMIN_PASSWORD`, `SESSION_SECRET` y `OWNER_EMAIL` (destinatario del aviso de pedidos nuevos; el flujo de publicación lo copia desde el secreto de GitHub del mismo nombre), gestionados con `wrangler secret put`. Nunca son variables públicas de Vite. Rotar `SESSION_SECRET` cierra las sesiones existentes.
