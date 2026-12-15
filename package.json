@@ -17,6 +17,7 @@
     "covers:refresh": "node scripts/clear-illustrative-artwork.mjs && node scripts/enrich-covers.mjs && node scripts/apply-cover-edition-aliases.mjs && node scripts/enrich-covers-musicbrainz.mjs && node scripts/search-discogs-covers.mjs && node scripts/apply-discogs-covers.mjs && node scripts/apply-cached-cover-spelling-matches.mjs && node scripts/fill-missing-artwork.mjs && node scripts/optimize-cover-assets.mjs",
     "verify:artwork": "node scripts/verify-artwork.mjs",
     "test": "node scripts/test-store.mjs",
+    "test:payments": "node scripts/test-payments.mjs",
     "test:ci": "node scripts/ci-verify.mjs"
   },
   "dependencies": {

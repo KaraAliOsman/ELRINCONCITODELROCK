@@ -31,6 +31,7 @@
   ],
   "vars": {
     "STORE_NAME": "El Rinconcito del Rock",
+    "SITE_ORIGIN": "https://el-rinconcito-del-rock.cl",
     "INSTAGRAM_URL": "https://www.instagram.com/elrinconcitodelrock/",
   },
   "triggers": { "crons": ["*/15 * * * *"] },

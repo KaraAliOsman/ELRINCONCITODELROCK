@@ -4,18 +4,26 @@ import { writeFile, appendFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-const probe = createServer();
-const port = await new Promise((resolve, reject) => {
-  probe.once("error", reject);
-  probe.listen(0, "127.0.0.1", () => {
-    const address = probe.address();
-    if (address && typeof address !== "string") resolve(address.port);
-    else reject(new Error("Could not allocate a local test port."));
+async function freePort() {
+  const probe = createServer();
+  const port = await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (address && typeof address !== "string") resolve(address.port);
+      else reject(new Error("Could not allocate a local test port."));
+    });
   });
-});
-await new Promise((resolve, reject) =>
-  probe.close((error) => (error ? reject(error) : resolve())),
-);
+  await new Promise((resolve, reject) =>
+    probe.close((error) => (error ? reject(error) : resolve())),
+  );
+  return port;
+}
+const port = await freePort();
+// Online payments run against a mock Mercado Pago API started by
+// scripts/test-payments.mjs on this port. No real credentials are used.
+const mockPort = await freePort();
+const webhookSecret = crypto.randomBytes(32).toString("hex");
 const password = crypto.randomBytes(24).toString("hex");
 await writeFile(
   ".dev.vars",
@@ -23,6 +31,12 @@ await writeFile(
     password +
     "\nSESSION_SECRET=" +
     crypto.randomBytes(48).toString("hex") +
+    "\nMP_ACCESS_TOKEN=TEST-mock-" +
+    crypto.randomBytes(16).toString("hex") +
+    "\nMP_WEBHOOK_SECRET=" +
+    webhookSecret +
+    "\nMP_API_BASE=http://127.0.0.1:" +
+    mockPort +
     "\n",
 );
 const server = spawn(
@@ -71,6 +85,22 @@ try {
     child.once("exit", resolve);
   });
   if (result !== 0) process.exitCode = result || 1;
+  const payments = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/test-payments.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        ADMIN_PASSWORD: password,
+        BASE_URL: `http://127.0.0.1:${port}`,
+        MP_WEBHOOK_SECRET: webhookSecret,
+        MOCK_MP_PORT: String(mockPort),
+      },
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  if (payments !== 0) process.exitCode = payments || 1;
 } finally {
   server.kill("SIGTERM");
   await logWrite.catch(() => {});

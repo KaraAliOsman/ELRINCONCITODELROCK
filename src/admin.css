@@ -2667,3 +2667,33 @@ td > small {
     margin-bottom: 0;
   }
 }
+
+/* ── Mercado Pago en el detalle del pedido ─────────────────── */
+.mp-payments {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font-size: 13px;
+}
+.mp-payments h3 {
+  margin-top: 0;
+}
+.mp-payments .mp-ok {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--green);
+  font-weight: 600;
+}
+.mp-payments ul {
+  margin: 8px 0;
+  padding-left: 18px;
+  color: var(--faded);
+}
+.mp-payments small {
+  display: block;
+  color: var(--faded);
+  line-height: 1.5;
+}

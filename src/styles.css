@@ -3680,3 +3680,66 @@ details > p {
     font-size: clamp(36px, 11vw, 46px);
   }
 }
+
+/* ── Pago en línea (Mercado Pago) ───────────────────────────── */
+.payment-options .pay-badge {
+  border: 1px solid var(--ink);
+  border-radius: 99px;
+  padding: 3px 8px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.order-check.waiting {
+  border-color: var(--ink);
+  animation: pay-pulse 2.4s var(--ease) infinite;
+}
+@keyframes pay-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 28%, transparent);
+  }
+  60% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+.payment-panel {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin-bottom: 18px;
+  padding: 22px 24px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--surface);
+}
+.payment-panel p {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.payment-panel p svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.payment-panel .button {
+  gap: 10px;
+}
+.payment-panel small {
+  color: var(--faded);
+  font-size: 11px;
+}
+.payment-panel.failed {
+  border-color: #d9a441;
+}
+.payment-panel.failed p svg {
+  color: #e5b450;
+}
+@media (prefers-reduced-motion: reduce) {
+  .order-check.waiting {
+    animation: none;
+  }
+}

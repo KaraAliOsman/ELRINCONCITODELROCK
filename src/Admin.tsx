@@ -1275,10 +1275,15 @@ function Orders({
                     {money(o.subtotal)}
                     <small>
                       {o.payment_status === "paid"
-                        ? "PAGO REGISTRADO"
+                        ? o.payment_method === "mercadopago"
+                          ? "PAGADO · MERCADO PAGO"
+                          : "PAGO REGISTRADO"
                         : o.payment_status === "refunded"
                           ? "REEMBOLSADO"
-                          : "SIN PAGO REGISTRADO"}
+                          : o.payment_method === "mercadopago" &&
+                              o.status === "pending"
+                            ? "ESPERANDO PAGO EN LÍNEA"
+                            : "SIN PAGO REGISTRADO"}
                     </small>
                   </td>
                   <td>
@@ -1428,6 +1433,45 @@ function OrderEditor({ id, onSave }: { id: string; onSave: () => void }) {
           <p className="admin-order-total">
             Discos <strong>{money(o.subtotal)}</strong>
           </p>
+          {o.payment_method === "mercadopago" && (
+            <div className="mp-payments">
+              <h3>Pago en línea · Mercado Pago</h3>
+              {o.payment_status === "paid" && o.payment_ref ? (
+                <p className="mp-ok">
+                  <Check size={15} /> Pagado
+                  {o.paid_at &&
+                    " el " +
+                      new Date(o.paid_at).toLocaleString("es-CL", {
+                        timeZone: "America/Santiago",
+                      })}{" "}
+                  · operación <code>{o.payment_ref}</code>
+                </p>
+              ) : (
+                <p className="muted">
+                  {o.status === "pending"
+                    ? "El cliente aún no completa el pago. El pedido se confirma solo cuando Mercado Pago lo aprueba."
+                    : "Sin pago aprobado."}
+                </p>
+              )}
+              {!!o.payments?.length && (
+                <ul>
+                  {o.payments.map((p) => (
+                    <li key={p.id}>
+                      <code>{p.id}</code> · {p.status}
+                      {p.status_detail && ` (${p.status_detail})`} ·{" "}
+                      {money(p.amount)} {p.currency !== "CLP" && p.currency}
+                      {p.method && ` · ${p.method}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <small>
+                Los reembolsos se hacen desde tu cuenta de Mercado Pago
+                (Actividad → la operación → Devolver). Luego registra aquí el
+                reembolso.
+              </small>
+            </div>
+          )}
           <p className="editor-source">
             Creado{" "}
             {new Date(o.created_at).toLocaleString("es-CL", {
@@ -1677,6 +1721,7 @@ function Configuration({
               ? null
               : Number(f.get("shippingCost")),
           reservationHours: Number(f.get("reservationHours")),
+          paymentMode: f.get("paymentMode") || data?.paymentMode || "both",
           shippingInfo: f.get("shippingInfo"),
           returnInfo: f.get("returnInfo"),
         }),
@@ -1794,6 +1839,26 @@ function Configuration({
                   />
                 </label>
               </div>
+              <label>
+                Cómo pagan los clientes de la web
+                <select
+                  name="paymentMode"
+                  defaultValue={
+                    (data.paymentMode as string) === "reservation" ||
+                    data.paymentMode === "online"
+                      ? data.paymentMode
+                      : "both"
+                  }
+                >
+                  <option value="both">
+                    Mercado Pago o reservar y pagar en tienda
+                  </option>
+                  <option value="online">Solo Mercado Pago</option>
+                  <option value="reservation">
+                    Solo reservas (sin cobro en línea)
+                  </option>
+                </select>
+              </label>
               <label>
                 Información de despacho
                 <textarea

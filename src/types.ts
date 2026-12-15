@@ -34,7 +34,11 @@ export interface StoreSettings {
   reservationHours: number;
   shippingInfo: string;
   returnInfo: string;
-  paymentMode: "reservation";
+  paymentMode: "both" | "online" | "reservation";
+  /** Computed by the server: Mercado Pago is configured and enabled. */
+  onlinePayment?: boolean;
+  /** Computed by the server: reserving without paying online is allowed. */
+  reservationPayment?: boolean;
 }
 export interface OrderItem {
   product_id: string;
@@ -61,6 +65,18 @@ export interface Order {
   shipping_cost: number | null;
   status: string;
   payment_status: string;
+  payment_method?: "reservation" | "mercadopago";
+  payment_ref?: string;
+  paid_at?: string | null;
+  payments?: {
+    id: string;
+    status: string;
+    status_detail: string;
+    amount: number;
+    currency: string;
+    method: string;
+    updated_at: string;
+  }[];
   tracking: string;
   admin_notes?: string;
   created_at: string;
