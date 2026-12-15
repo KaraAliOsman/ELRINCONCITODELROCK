@@ -76,6 +76,19 @@ En **Editar disco → Movimientos de inventario** se consultan los últimos movi
 
 El flujo de lector se verificó simulando sus teclas en el navegador. Los códigos se decodificaron digitalmente a tamaños equivalentes a impresión de 203 y 300 dpi. No se conectaron la impresora ni el lector físicos del negocio; la prueba de una etiqueta en el local sigue siendo necesaria para ajustar el papel y el sufijo del equipo.
 
+## Asistente Bloub (pregúntale en palabras simples)
+
+En cualquier pantalla del panel, abajo a la derecha: **Pregúntale a Bloub**. Se le escribe como a una persona:
+
+- «¿Qué discos se están agotando?», «¿Cuánto vendí esta semana?», «¿Qué tengo de Los Bunkers en vinilo?»
+- «Sube a $15.990 el CD de Soda Stereo Signos», «Deja en 3 unidades el vinilo de Nirvana», «Agrega el vinilo X de Y a $29.990, 2 unidades»
+- «Elimina el CD de …» (lo quita de la web; se guarda su historial)
+- «Descárgame el inventario en Excel» (mismo formato de hojas que tu Excel), o adjunta tu Excel con el **clip** para actualizar todo.
+
+**Nada cambia sin tu confirmación:** cada cambio aparece como una tarjeta con **Confirmar**. Puedes descartar lo que no quieras. Los cambios quedan en **Editar disco → Movimientos de inventario** como «Asistente».
+
+Usa los modelos gratuitos de OpenRouter (sin costo). Tienen un límite diario de mensajes y a veces tardan 10–30 segundos; si se alcanza el límite, Bloub lo avisa y vuelve a funcionar al día siguiente. Se configura con el secreto del Worker `OPENROUTER_API_KEY` (`npx wrangler secret put OPENROUTER_API_KEY`). Avatar: [bloub](https://github.com/NorbertBodziony/bloub) (MIT).
+
 ## Productos y Excel
 
 **Lo más simple: soltar el Excel.** En **Inventario**, arrastra tu archivo de stock (`.xlsx`, el mismo con las hojas VINILOS / CDS) a **Actualizar con tu Excel de stock**. Antes de cambiar nada verás cuántos precios y cantidades cambian, qué discos son nuevos y cuáles pasan a agotados, con el detalle de cada uno. Pulsa **Aplicar cambios** y listo.

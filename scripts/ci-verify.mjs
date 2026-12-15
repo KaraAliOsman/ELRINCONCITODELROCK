@@ -23,6 +23,8 @@ const port = await freePort();
 // Online payments run against a mock Mercado Pago API started by
 // scripts/test-payments.mjs on this port. No real credentials are used.
 const mockPort = await freePort();
+// The assistant runs against a mock OpenRouter in scripts/test-assistant.mjs.
+const aiPort = await freePort();
 const webhookSecret = crypto.randomBytes(32).toString("hex");
 const password = crypto.randomBytes(24).toString("hex");
 await writeFile(
@@ -37,6 +39,10 @@ await writeFile(
     webhookSecret +
     "\nMP_API_BASE=http://127.0.0.1:" +
     mockPort +
+    "\nOPENROUTER_API_KEY=mock-" +
+    crypto.randomBytes(8).toString("hex") +
+    "\nOPENROUTER_BASE=http://127.0.0.1:" +
+    aiPort +
     "\n",
 );
 const server = spawn(
@@ -110,6 +116,21 @@ try {
     child.once("exit", resolve);
   });
   if (excel !== 0) process.exitCode = excel || 1;
+  const assistant = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/test-assistant.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        ADMIN_PASSWORD: password,
+        BASE_URL: `http://127.0.0.1:${port}`,
+        MOCK_AI_PORT: String(aiPort),
+      },
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  if (assistant !== 0) process.exitCode = assistant || 1;
 } finally {
   server.kill("SIGTERM");
   await logWrite.catch(() => {});

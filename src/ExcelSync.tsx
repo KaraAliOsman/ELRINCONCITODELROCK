@@ -1,7 +1,7 @@
 // "Drop your Excel" for the owner: read the workbook in the browser, show what
 // will change, apply it in small batches. Only stock sheets are read; nothing
 // else from the file leaves the computer.
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   AlertTriangle,
   Check,
@@ -32,8 +32,11 @@ const CREATE_BATCH = 15;
 
 export default function ExcelSync({
   onDone,
+  initialFile,
 }: {
   onDone: (message: string) => void;
+  /** A file attached elsewhere (the assistant chat): read it right away. */
+  initialFile?: File;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null),
     [markMissing, setMarkMissing] = useState(true),
@@ -43,6 +46,10 @@ export default function ExcelSync({
     [progress, setProgress] = useState<{ done: number; total: number } | null>(null),
     [result, setResult] = useState<Result | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (initialFile) void read(initialFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFile]);
   const plan = useMemo(
     () => (loaded ? planSync(loaded.items, loaded.products, { markMissing }) : null),
     [loaded, markMissing],

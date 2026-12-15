@@ -3093,3 +3093,311 @@ td > small {
     gap: 2px;
   }
 }
+
+/* ── Asistente Bloub ───────────────────────────────────────── */
+.assistant-launcher {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px 7px 7px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 12px 30px -14px rgba(20, 20, 20, 0.5);
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms;
+}
+.assistant-launcher:hover {
+  transform: translateY(-2px);
+}
+.assistant-launcher.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.9);
+}
+.assistant-panel {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 950;
+  width: min(420px, calc(100vw - 28px));
+  height: min(680px, calc(100dvh - 44px));
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #c9ced3;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 30px 70px -28px rgba(20, 20, 20, 0.55);
+  transform-origin: bottom right;
+  animation: assistant-in 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes assistant-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+.assistant-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.assistant-panel > header > div {
+  flex: 1;
+  display: grid;
+  line-height: 1.25;
+}
+.assistant-panel > header small {
+  color: var(--faded);
+}
+.assistant-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #f6f7f8;
+}
+.assistant-welcome {
+  padding: 4px 2px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.assistant-welcome p {
+  margin: 0 0 8px;
+}
+.bubble {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  animation: bubble-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.bubble p {
+  margin: 0;
+}
+.bubble.user {
+  align-self: flex-end;
+  background: #141414;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+.bubble.assistant {
+  align-self: flex-start;
+  background: #fff;
+  border: 1px solid #e1e4e7;
+  border-bottom-left-radius: 4px;
+}
+.bubble:has(.assistant-excel),
+.bubble:has(.assistant-actions) {
+  max-width: 100%;
+  width: 100%;
+}
+.bubble.typing {
+  display: flex;
+  gap: 5px;
+  padding: 14px 16px;
+}
+.bubble.typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9aa0a6;
+  animation: typing 1s infinite ease-in-out;
+}
+.bubble.typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.bubble.typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.assistant-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  white-space: normal;
+}
+.action-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #d5d9dd;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.action-card > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.action-card strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.action-card span {
+  font-size: 13px;
+  color: #3c4043;
+  overflow-wrap: anywhere;
+}
+.action-card em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--faded);
+}
+.action-card.done {
+  border-color: #9fc7ad;
+  background: #f1f8f3;
+}
+.action-card.error em {
+  color: #b4231b;
+}
+.action-card.dismissed {
+  opacity: 0.55;
+}
+.action-buttons {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.action-buttons .button {
+  gap: 6px;
+  white-space: nowrap;
+}
+.action-state {
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.action-card.done .action-state {
+  color: #246b41;
+}
+.assistant-excel .excel-sync {
+  margin: 8px 0 0;
+}
+.assistant-excel .excel-preview,
+.assistant-excel .excel-drop {
+  padding: 14px;
+  grid-template-columns: 1fr;
+}
+.assistant-excel .excel-stats {
+  grid-template-columns: repeat(2, 1fr);
+}
+.assistant-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px 0;
+  background: #f6f7f8;
+}
+.assistant-suggestions button {
+  padding: 7px 11px;
+  border: 1px solid #d5d9dd;
+  border-radius: 99px;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.assistant-suggestions button:hover {
+  border-color: #141414;
+}
+.assistant-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+.assistant-input textarea {
+  flex: 1;
+  min-height: 42px;
+  max-height: 140px;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid #d5d9dd;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  field-sizing: content;
+}
+.assistant-input textarea:focus {
+  outline: none;
+  border-color: #141414;
+}
+.assistant-input .send {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: #141414;
+  color: #fff;
+  cursor: pointer;
+}
+.assistant-input .send:disabled {
+  background: #c4c8cc;
+  cursor: default;
+}
+@media (max-width: 600px) {
+  .assistant-panel {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .assistant-launcher span {
+    display: none;
+  }
+  .assistant-launcher {
+    padding: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-panel,
+  .bubble,
+  .bubble.typing i {
+    animation: none;
+  }
+}

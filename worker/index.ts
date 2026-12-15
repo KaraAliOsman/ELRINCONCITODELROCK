@@ -7,6 +7,7 @@ import {
 } from "../src/types";
 import { timingSafeEqual } from "node:crypto";
 import { notifyOwner } from "./order-email";
+import { AssistantError, applyAction, chat, type AssistantEnv } from "./assistant";
 import {
   MpError,
   checkSignature,
@@ -21,7 +22,8 @@ import {
 } from "./mercadopago";
 
 type AppEnv = Env &
-  MpEnv & {
+  MpEnv &
+  Omit<AssistantEnv, "DB"> & {
     ADMIN_PASSWORD: string;
     SESSION_SECRET: string;
     OWNER_EMAIL?: string;
@@ -1557,6 +1559,25 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
           },
         },
       );
+    }
+    if (path === "/api/admin/assistant" && method === "POST") {
+      await rateLimit(req, env, "assistant", 150);
+      const b = await body(req);
+      try {
+        return json(await chat(env, b.messages, url.origin));
+      } catch (e) {
+        if (e instanceof AssistantError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
+    }
+    if (path === "/api/admin/assistant/apply" && method === "POST") {
+      const b = await body(req);
+      try {
+        return json(await applyAction(env, b.action));
+      } catch (e) {
+        if (e instanceof AssistantError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
     }
     if (path === "/api/admin/inventory/snapshot" && method === "GET") {
       // Everything the Excel sync needs to compare, in one compact read.

@@ -29,6 +29,7 @@ import {
 import { api, ApiError } from "./api";
 import { CameraScanner, useScannerKeys } from "./Scanner";
 import ExcelSync from "./ExcelSync";
+import Assistant from "./Assistant";
 import { Cover, Empty, Loading, Logo, Modal } from "./components";
 import {
   IMPORT_BATCH_SIZE,
@@ -301,6 +302,7 @@ export default function Admin({ onExit, onStoreChange }: AdminProps) {
           onClose={() => setCamera(false)}
         />
       )}
+      <Assistant onChanged={changed} />
       {scanCode !== null && (
         <QuickScan
           code={scanCode}
