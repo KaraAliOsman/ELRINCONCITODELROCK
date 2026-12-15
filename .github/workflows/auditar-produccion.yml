@@ -1,0 +1,42 @@
+name: Auditar SEO y velocidad en producción
+# Mide la tienda publicada (https://el-rinconcito-del-rock.cl) con Lighthouse
+# móvil y revisa robots.txt, sitemap, redirect de www y canonical. Solo lee:
+# no publica nada. En un pull request mide la versión que está en línea
+# antes de fusionar, para comparar con la medición posterior a la publicación.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [cuenta-nueva]
+permissions:
+  contents: read
+jobs:
+  auditar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Estado actual (cabeceras y etiquetas)
+        run: |
+          site=https://el-rinconcito-del-rock.cl
+          echo "== robots.txt"; curl -sS "$site/robots.txt"; echo
+          echo "== sitemap.xml (inicio)"; curl -sS "$site/sitemap.xml" | head -c 600; echo
+          echo "== URLs en el sitemap: $(curl -sS "$site/sitemap.xml" | grep -o '<loc>' | wc -l)"
+          echo "== www"; curl -sSI "https://www.el-rinconcito-del-rock.cl/tienda?format=vinilo" | grep -iE '^(HTTP|location)'
+          for p in / /tienda "/tienda?format=vinilo" /nosotros /ayuda /privacidad /condiciones; do
+            echo "== $p"
+            curl -sS "$site$p" | grep -oE '<title>[^<]*</title>|<meta name="(description|robots)"[^>]*>|<link rel="(canonical|icon)"[^>]*>|<meta property="og:(url|image)"[^>]*>' || true
+          done
+          echo "== Datos estructurados de la portada"
+          curl -sS "$site/" | grep -o '<script type="application/ld+json">.*</script>' | head -c 1500; echo
+      - name: Comprobaciones de SEO
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: node scripts/check-production-seo.mjs
+      - name: Lighthouse móvil
+        run: |
+          product=$(curl -sS https://el-rinconcito-del-rock.cl/sitemap.xml | grep -o 'https://[^<]*/disco/[^<]*' | sed -n 50p)
+          node scripts/lighthouse-summary.mjs --runs 3 \
+            https://el-rinconcito-del-rock.cl/ \
+            https://el-rinconcito-del-rock.cl/tienda \
+            "$product"
