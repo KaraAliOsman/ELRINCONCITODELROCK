@@ -37,6 +37,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api, readLocal, storeLocal } from "./api";
+import { PAGE_META, SPOTLIGHT_IDS, productTitle } from "./seo";
 import {
   Cover,
   Empty,
@@ -171,14 +172,8 @@ export function App() {
   }, [toast]);
   useEffect(() => {
     if (path.startsWith("/admin") || path.startsWith("/pedido/")) return;
-    const names: Record<string, string> = {
-      "/": "El Rinconcito del Rock · Vinilos y CDs en Concepción",
-      "/tienda": "Catálogo · El Rinconcito del Rock",
-      "/nosotros": "La tienda · El Rinconcito del Rock",
-      "/favoritos": "Tus favoritos · El Rinconcito del Rock",
-      "/ayuda": "Preguntas y entregas · El Rinconcito del Rock",
-    };
-    if (names[path]) document.title = names[path];
+    const meta = PAGE_META[path.length > 1 ? path.replace(/\/+$/, "") : path];
+    if (meta) document.title = meta.title;
   }, [path]);
   function add(p: Product) {
     if (!p.stock) return;
@@ -556,10 +551,9 @@ function Home({
       .then((r) => {
         setProducts(r.products);
         if (!format) {
-          const selectedIds = ["ven-0509", "ves-0324", "ven-0573"];
-          const picks = selectedIds
-            .map((id) => r.products.find((p) => p.id === id))
-            .filter((p): p is Product => !!p);
+          const picks = SPOTLIGHT_IDS.map((id) =>
+            r.products.find((p) => p.id === id),
+          ).filter((p): p is Product => !!p);
           setSpotlights(
             picks.length
               ? picks
@@ -641,7 +635,7 @@ function Home({
                 <Record className="spotlight-record" />
               )}
               <div className="spotlight-cover">
-                <Cover p={spotlight} eager />
+                <Cover p={spotlight} eager priority />
               </div>
             </a>
           ) : (
@@ -1043,6 +1037,7 @@ function Catalogue({
         </span>
         <span>Precios en CLP</span>
       </div>
+      <h2 className="visually-hidden">Resultados del catálogo</h2>
       {error ? (
         <div className="error" role="alert">
           {error}
@@ -1052,12 +1047,14 @@ function Catalogue({
         <Loading cards />
       ) : products.length ? (
         <div className="product-grid">
-          {products.map((p) => (
+          {products.map((p, i) => (
             <ProductCard
               key={p.id}
               p={p}
               {...cards}
               favorite={cards.favorites.includes(p.id)}
+              eager={i < 4}
+              priority={i === 0}
             />
           ))}
         </div>
@@ -1190,7 +1187,7 @@ function ProductDetail({
   return (
     <div className="product-detail">
       <div className="detail-image">
-        <Cover p={p} eager />
+        <Cover p={p} eager priority />
         <p>
           Carátula de referencia. Consulta la edición y fotos del ejemplar antes
           de pagar.
@@ -1328,11 +1325,7 @@ function ProductPage({
     api<Product>("/api/products/" + slug)
       .then((p) => {
         setP(p);
-        document.title =
-          displayTitle(p.artist) +
-          " — " +
-          displayTitle(p.title) +
-          " · El Rinconcito del Rock";
+        document.title = productTitle(p);
         return api<{ products: Product[] }>(
           "/api/products?q=" + encodeURIComponent(p.artist) + "&limit=5",
         );
@@ -1386,7 +1379,9 @@ function ProductPage({
           )}
         </>
       ) : (
-        <Loading />
+        <div className="product-loading">
+          <Loading />
+        </div>
       )}
     </section>
   );
