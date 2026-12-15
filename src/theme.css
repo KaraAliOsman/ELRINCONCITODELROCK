@@ -504,3 +504,143 @@ dialog.modal .pay-badge {
   vertical-align: -3px;
   margin-right: 8px;
 }
+
+/* ═════════ Portada: funda negra de punta a punta, sin líneas ═════════ */
+.storefront .header {
+  border-bottom: 0;
+}
+.storefront .hero {
+  position: relative;
+  color: #f3f1e8;
+  /* full-bleed black sleeve without touching the markup */
+  background: radial-gradient(
+    ellipse 60% 75% at 74% 38%,
+    #2b2926 0%,
+    #141414 70%
+  );
+  box-shadow: 0 0 0 100vmax #141414;
+  clip-path: inset(0 -100vmax);
+  padding-top: 64px;
+  padding-bottom: 64px;
+}
+.storefront .hero h1 {
+  color: #f3f1e8;
+  font-size: clamp(4.4rem, 11vw, 9rem);
+  line-height: 0.82;
+  letter-spacing: -0.02em;
+}
+/* second line as an outlined sleeve title */
+.storefront .hero h1 span {
+  color: transparent;
+  -webkit-text-stroke: 2px #f3f1e8;
+}
+.storefront .hero-description {
+  color: #c9c6bb;
+  font-size: 18px;
+}
+.storefront .hero-copy > .button {
+  background: #f3f1e8;
+  border-color: #f3f1e8;
+  color: #141414;
+}
+.storefront .hero-copy > .button:hover {
+  background: #fff;
+  border-color: #fff;
+  color: #141414;
+}
+.storefront .hero-perks {
+  border-top: 0;
+  color: #c9c6bb;
+  margin-top: 26px;
+}
+.storefront .hero-perks li,
+.storefront .hero-perks li + li {
+  border: 0;
+  padding: 0;
+  margin-right: 22px;
+}
+.storefront .hero-perks svg {
+  color: #f3f1e8;
+}
+.storefront .spotlight-description strong {
+  color: #f3f1e8;
+}
+.storefront .spotlight-description span {
+  color: #b9b6ab;
+}
+.storefront .hero .icon-button {
+  color: #f3f1e8;
+  border-color: rgba(243, 241, 232, 0.35);
+}
+.storefront .hero .icon-button:hover {
+  border-color: #f3f1e8;
+}
+.storefront .spotlight-cover {
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.9);
+}
+
+/* Secciones sin reglas: el titular basta */
+.storefront .section-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-top: 28px;
+}
+.storefront .section-head h2 {
+  font-size: clamp(36px, 5vw, 60px);
+}
+.storefront .home-tabs {
+  border-bottom: 0;
+  gap: 6px;
+}
+.storefront .home-tabs button {
+  border: 0;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 99px;
+  color: var(--faded);
+}
+.storefront .home-tabs button.selected,
+.storefront .home-tabs button[aria-pressed="true"] {
+  background: #141414;
+  color: #f3f1e8;
+}
+.storefront .browse-tile {
+  border: 0;
+  border-radius: 4px;
+}
+.storefront footer {
+  border-top: 0;
+  background: #141414;
+}
+.storefront footer,
+.storefront footer a,
+.storefront footer strong,
+.storefront footer .eyebrow {
+  color: #f3f1e8;
+}
+.storefront footer p,
+.storefront .footer-bottom span,
+.storefront .footer-bottom a {
+  color: #b9b6ab;
+}
+.storefront .footer-top,
+.storefront .footer-bottom {
+  border: 0;
+}
+@media (max-width: 760px) {
+  .storefront .hero {
+    padding-top: 36px;
+    padding-bottom: 40px;
+  }
+  .storefront .hero h1 {
+    font-size: clamp(3.6rem, 22vw, 6rem);
+  }
+  .storefront .hero h1 span {
+    -webkit-text-stroke-width: 1.5px;
+  }
+}
+.storefront .hero h1 span {
+  margin-left: 0;
+  padding-left: 0;
+  text-indent: 0;
+}
