@@ -20,6 +20,7 @@ import {
 } from "./seo";
 import { notifyOwner } from "./order-email";
 import { AssistantError, applyAction, chat, type AssistantEnv } from "./assistant";
+import { fallbackList, fallbackProduct, fallbackStore } from "./fallback";
 import { SPOTLIGHT_IDS } from "../src/seo";
 import {
   MpError,
@@ -41,6 +42,9 @@ type AppEnv = Env &
     SESSION_SECRET: string;
     OWNER_EMAIL?: string;
     SITE_ORIGIN?: string;
+    /** "off" disables the public edge cache (local tests). */
+    EDGE_CACHE?: string;
+    SIMULATE_D1_QUOTA?: string;
   };
 /** Minutes a disc stays reserved while the buyer pays online. */
 const ONLINE_HOLD_MINUTES = 60;
@@ -368,6 +372,7 @@ async function queryProducts(url: URL, env: AppEnv, admin = false) {
   };
 }
 async function listProducts(url: URL, env: AppEnv, admin = false) {
+  if (!admin) quotaGuard(env);
   return json(await queryProducts(url, env, admin));
 }
 async function createOrder(
@@ -377,6 +382,7 @@ async function createOrder(
   pos = false,
   ctx?: ExecutionContext,
 ) {
+  if (!pos) quotaGuard(env);
   await expireReservations(env);
   const cfg = await settings(env);
   const raw = b.items;
@@ -1133,6 +1139,39 @@ async function reconcilePendingPayments(env: AppEnv) {
     }
   }
 }
+/** Local check of the read-only fallback: SIMULATE_D1_QUOTA=1 in .dev.vars. */
+function quotaGuard(env: AppEnv) {
+  if (env.SIMULATE_D1_QUOTA === "1")
+    throw new Error("D1_ERROR: exceeded the daily row read limit (simulated)");
+}
+async function storeInfo(env: AppEnv) {
+  quotaGuard(env);
+  const [cfg, stats] = await Promise.all([
+    settings(env),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS total,SUM(stock>0) AS available,SUM(stock) AS units,SUM(format='vinilo' AND stock>0) AS vinyl,SUM(format='cd' AND stock>0) AS cds FROM products WHERE active=1",
+    ).first(),
+  ]);
+  const options = paymentOptions(env, cfg);
+  return json({
+    settings: {
+      ...cfg,
+      onlinePayment: options.online,
+      reservationPayment: options.reservation,
+    },
+    stats,
+  });
+}
+async function productInfo(env: AppEnv, key: string) {
+  quotaGuard(env);
+  const p = await env.DB.prepare(
+    `SELECT ${publicColumns} FROM products WHERE (id=? OR slug=?) AND active=1`,
+  )
+    .bind(key, key)
+    .first();
+  if (!p) throw new HttpError(404, "Disco no encontrado.");
+  return json(p);
+}
 async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
   const url = new URL(req.url),
     path = url.pathname,
@@ -1149,32 +1188,30 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       database: !!(await env.DB.prepare("SELECT 1").first()),
     });
   if (path === "/api/store" && method === "GET") {
-    const [cfg, stats] = await Promise.all([
-      settings(env),
-      env.DB.prepare(
-        "SELECT COUNT(*) AS total,SUM(stock>0) AS available,SUM(stock) AS units,SUM(format='vinilo' AND stock>0) AS vinyl,SUM(format='cd' AND stock>0) AS cds FROM products WHERE active=1",
-      ).first(),
-    ]);
-    const options = paymentOptions(env, cfg);
-    return json({
-      settings: {
-        ...cfg,
-        onlinePayment: options.online,
-        reservationPayment: options.reservation,
-      },
-      stats,
-    });
+    try {
+      return await storeInfo(env);
+    } catch (e) {
+      if (!isQuotaError(e)) throw e;
+      return json(await fallbackStore(env.ASSETS, url.origin));
+    }
   }
-  if (path === "/api/products" && method === "GET")
-    return listProducts(url, env);
+  if (path === "/api/products" && method === "GET") {
+    try {
+      return await listProducts(url, env);
+    } catch (e) {
+      if (!isQuotaError(e)) throw e;
+      return json(await fallbackList(env.ASSETS, url));
+    }
+  }
   if (path.startsWith("/api/products/") && method === "GET") {
-    const p = await env.DB.prepare(
-      `SELECT ${publicColumns} FROM products WHERE (id=? OR slug=?) AND active=1`,
-    )
-      .bind(path.slice(14), path.slice(14))
-      .first();
-    if (!p) throw new HttpError(404, "Disco no encontrado.");
-    return json(p);
+    try {
+      return await productInfo(env, path.slice(14));
+    } catch (e) {
+      if (!isQuotaError(e)) throw e;
+      const p = await fallbackProduct(env.ASSETS, url.origin, path.slice(14));
+      if (!p) throw new HttpError(404, "Disco no encontrado.");
+      return json(p);
+    }
   }
   if (path === "/api/orders" && method === "POST") {
     await rateLimit(req, env, "orders", 10);
@@ -1510,6 +1547,10 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       await env.DB.prepare("UPDATE settings SET value=? WHERE key='store'")
         .bind(JSON.stringify(s))
         .run();
+      // Show the new settings right away instead of after the edge cache TTL.
+      await (caches as unknown as { default: Cache }).default
+        .delete(new Request(url.origin + "/api/store"))
+        .catch(() => false);
       return json({ ok: true });
     }
     if (path === "/api/admin/requests" && method === "GET") {
@@ -1924,24 +1965,79 @@ async function page(req: Request, env: AppEnv) {
     },
   });
 }
+// Public, identical-for-everyone GETs are served from Cloudflare's edge cache
+// for a short time. The catalogue queries scan the whole products table, and
+// D1 Free allows 5M rows read per day: without this, normal traffic plus
+// crawlers exhausted the quota and took the store down. Stock stays safe:
+// checkout and payment re-check each disc in D1, never through this cache.
+const EDGE_TTL = 120;
+const CACHED_API = new Set(["/api/store", "/api/products"]);
+const CACHED_PAGE =
+  /^\/$|^\/(tienda|nosotros|ayuda|privacidad|condiciones|sitemap\.xml)\/?$|^\/disco\/[a-z0-9-]+$/;
+const isQuotaError = (e: unknown) =>
+  e instanceof Error && /exceeded|row read limit|7500|too many requests/i.test(e.message);
+async function cacheKey(req: Request, env: AppEnv, api: boolean) {
+  if (api) return new Request(req.url);
+  // HTML points at hashed asset files: tie the cached page to this deployment.
+  const index = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
+  const build = index.headers.get("etag") || "0";
+  return new Request(req.url + (req.url.includes("?") ? "&" : "?") + "__b=" + encodeURIComponent(build));
+}
 export default {
   async fetch(req, env, ctx) {
     const redirect = wwwRedirect(new URL(req.url), req.method, siteUrl(env));
     if (redirect) return redirect;
+    const path = new URL(req.url).pathname;
+    const isApi = path.startsWith("/api/");
+    const cacheable =
+      env.EDGE_CACHE !== "off" &&
+      req.method === "GET" &&
+      (isApi ? CACHED_API.has(path) : CACHED_PAGE.test(path));
+    const cache = (caches as unknown as { default: Cache }).default;
+    let key: Request | null = null;
+    if (cacheable) {
+      try {
+        key = await cacheKey(req, env, isApi);
+        const hit = await cache.match(key);
+        if (hit) {
+          const headers = new Headers(hit.headers);
+          headers.set("Cache-Control", isApi ? "no-store" : "no-cache");
+          headers.set("X-Edge-Cache", "HIT");
+          return new Response(hit.body, { status: hit.status, headers });
+        }
+      } catch {
+        key = null;
+      }
+    }
     let response: Response;
     try {
-      response = new URL(req.url).pathname.startsWith("/api/")
-        ? await api(req, env, ctx)
-        : await page(req, env);
+      response = isApi ? await api(req, env, ctx) : await page(req, env);
+      if (key && response.status === 200) {
+        const stored = new Response(response.clone().body, response);
+        stored.headers.set("Cache-Control", `public, s-maxage=${EDGE_TTL}`);
+        ctx.waitUntil(cache.put(key, stored).catch(() => {}));
+      }
     } catch (e) {
       const expected = e instanceof HttpError;
+      const quota = !expected && isQuotaError(e);
+      if (!isApi) {
+        // Never show raw JSON instead of the store: load the app, which shows
+        // its own friendly notice when the catalogue cannot be reached.
+        const index = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
+        response = new Response(index.body, {
+          status: quota ? 503 : 200,
+          headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache" },
+        });
+      } else
       response = json(
         {
           error: expected
             ? e.message
-            : "Ocurrió un problema. Inténtalo de nuevo.",
+            : quota
+              ? "Las compras en línea están pausadas por unas horas por mucho tráfico. Para reservar ahora, escríbenos por Instagram @elrinconcitodelrock."
+              : "Ocurrió un problema. Inténtalo de nuevo.",
         },
-        expected ? e.status : 500,
+        expected ? e.status : quota ? 503 : 500,
       );
       if (!expected)
         console.error(

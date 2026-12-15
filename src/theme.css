@@ -644,3 +644,12 @@ dialog.modal .pay-badge {
   padding-left: 0;
   text-indent: 0;
 }
+.storefront .store-notice {
+  padding: 10px 20px;
+  background: #f2c12e;
+  color: #141414;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.45;
+}
