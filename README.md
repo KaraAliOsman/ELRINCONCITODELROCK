@@ -93,7 +93,7 @@ Exportar regularmente productos y pedidos desde el panel. Para un respaldo técn
 
 ## Conectar lo pendiente
 
-**Dominio:** `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` están configurados como Custom Domains en `wrangler.jsonc`; la zona debe estar activa en la misma cuenta de Cloudflare. El SEO construye URLs con el dominio de la solicitud; no requiere recompilar para actualizar canonical y sitemap.
+**Dominio:** `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` están configurados como Custom Domains en `wrangler.jsonc`; la zona debe estar activa en la misma cuenta de Cloudflare. `www` redirige con 301/308 a la dirección sin www (`SITE_ORIGIN`), que es la única usada en canonical, `og:url`, `robots.txt` y `sitemap.xml`. Detalle del SEO y su mantenimiento en `docs/OPERACION.md`.
 
 **Cobro online:** activo con Mercado Pago (ver arriba). `npm run test:ci` incluye pruebas de pago de punta a punta contra una API de Mercado Pago simulada (`scripts/test-payments.mjs`).
 
@@ -101,4 +101,4 @@ El setup oficial de Cloudflare instaló sus skills y registró el servidor MCP. 
 
 ## Validación
 
-34 comprobaciones de integración cubren autorización, origen, precios manipulados, idempotencia, última unidad concurrente entre web y caja, rollback real de `D1.batch`, cancelación, expiración, pagos, despacho, importación CSV, imágenes, códigos duplicados y simultáneos, EAN/UPC, precio desactualizado en caja y anulación de venta. Compilación TypeScript/Vite, dry-run de Wrangler y verificación pública de rutas, stock, SEO y panel privado. La base de producción se publica sin fixtures de pruebas. Lector e impresora físicos requieren una prueba de etiqueta en el local; el flujo de teclado se verificó en navegador y los códigos mediante decodificación digital independiente.
+41 comprobaciones de integración cubren SEO (redirect de www, canonical, robots, sitemap y datos estructurados), autorización, origen, precios manipulados, idempotencia, última unidad concurrente entre web y caja, rollback real de `D1.batch`, cancelación, expiración, pagos, despacho, importación CSV, imágenes, códigos duplicados y simultáneos, EAN/UPC, precio desactualizado en caja y anulación de venta. Compilación TypeScript/Vite, dry-run de Wrangler y verificación pública de rutas, stock, SEO y panel privado. La base de producción se publica sin fixtures de pruebas. Lector e impresora físicos requieren una prueba de etiqueta en el local; el flujo de teclado se verificó en navegador y los códigos mediante decodificación digital independiente.

@@ -3799,3 +3799,22 @@ details > p {
     font-size: 12px;
   }
 }
+
+/* While a product page loads, keep the footer below the first screen so it
+   does not jump down when the disc appears (layout shift). */
+.product-loading {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+/* Text for screen readers and the page outline only; not shown on screen. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -140,15 +140,38 @@ La tienda cobra en línea con **Mercado Pago Checkout Pro**: tarjetas de crédit
 
 **Casos que el panel avisa en las notas del pedido:** un pago aprobado por un monto distinto (no se confirma el pedido) o un pago que llega después de vencer la reserva (los discos ya se liberaron: confirmar stock con el cliente o devolver el dinero). En ambos casos también llega un correo.
 
-**Modo de pago:** en **Configuración → Cómo pagan los clientes de la web** se elige *Mercado Pago o reservar*, *Solo Mercado Pago* o *Solo reservas* (apaga el cobro en línea sin tocar código).
+**Modo de pago:** en **Configuración → Cómo pagan los clientes de la web** se elige _Mercado Pago o reservar_, _Solo Mercado Pago_ o _Solo reservas_ (apaga el cobro en línea sin tocar código).
 
-**Credenciales:** el Worker usa los secretos `MP_ACCESS_TOKEN` (Access Token de **producción** de la aplicación de Mercado Pago) y `MP_WEBHOOK_SECRET` (la *firma secreta* de Webhooks). Se guardan con `npx wrangler secret put MP_ACCESS_TOKEN` y `npx wrangler secret put MP_WEBHOOK_SECRET`; nunca en el código. Si se regeneran en Mercado Pago, hay que actualizarlos aquí. En el panel de Mercado Pago → Webhooks, la URL de producción debe ser `https://el-rinconcito-del-rock.cl/api/payments/mercadopago/webhook` con el evento **Pagos**.
+**Credenciales:** el Worker usa los secretos `MP_ACCESS_TOKEN` (Access Token de **producción** de la aplicación de Mercado Pago) y `MP_WEBHOOK_SECRET` (la _firma secreta_ de Webhooks). Se guardan con `npx wrangler secret put MP_ACCESS_TOKEN` y `npx wrangler secret put MP_WEBHOOK_SECRET`; nunca en el código. Si se regeneran en Mercado Pago, hay que actualizarlos aquí. En el panel de Mercado Pago → Webhooks, la URL de producción debe ser `https://el-rinconcito-del-rock.cl/api/payments/mercadopago/webhook` con el evento **Pagos**.
 
 **Probar sin cobrar:** usar las credenciales de **prueba** en un entorno local (`.dev.vars`) y pagar en el checkout iniciando sesión con la **cuenta de prueba compradora** (Mercado Pago → Tus integraciones → Cuentas de prueba) y una tarjeta de prueba de Mercado Pago (titular `APRO` aprueba, `OTHE` rechaza). Mercado Pago no permite pagar a una cuenta de prueba sin iniciar sesión como comprador de prueba.
 
 ## Dominio
 
-La tienda funciona en `el-rinconcito-del-rock.cl` y `www.el-rinconcito-del-rock.cl` (Custom Domains del Worker, declarados en `wrangler.jsonc`). Canonical y sitemap se construyen con el dominio usado.
+La dirección oficial es **https://el-rinconcito-del-rock.cl** (sin www). `www.el-rinconcito-del-rock.cl` sigue conectado al Worker (Custom Domains en `wrangler.jsonc`) solo para redirigir: toda página pedida con www responde con una redirección permanente a la misma ruta y parámetros sin www (301 para GET y HEAD, 308 para los demás métodos). Las rutas `/api/` no se redirigen, para que los avisos de pago de Mercado Pago y las pestañas abiertas antes del cambio sigan funcionando. La dirección oficial se configura en `SITE_ORIGIN` (`wrangler.jsonc`).
+
+## SEO y Google
+
+**Qué hace la tienda para Google:**
+
+- **Una sola dirección:** canonical, `og:url`, `robots.txt` y `sitemap.xml` usan siempre `https://el-rinconcito-del-rock.cl`. Las rutas no cambiaron (`/tienda`, `/disco/nombre-del-disco`, etc.).
+- **`/robots.txt`:** permite todo menos `/admin`, `/api/` y `/pedido/`, e indica el sitemap.
+- **`/sitemap.xml`** (la ruta enviada a Search Console; no cambiarla): portada, tienda, nosotros, ayuda, privacidad, condiciones y cada disco activo con stock. Los discos llevan `lastmod` con su última modificación; portada y tienda, la del cambio más reciente del catálogo. No incluye URLs con parámetros.
+- **Títulos y descripciones:** únicos por página, de unos 60 y 155 caracteres. Los fijos están en `src/seo.ts` (`PAGE_META`), compartidos por el servidor y la app. Las fichas de disco se arman solas con artista, álbum, formato, precio y disponibilidad. Para cambiar un texto fijo, editar `src/seo.ts`; las pruebas avisan si queda muy corto, muy largo o repetido.
+- **Catálogo con filtros, orden, búsqueda o número de página** (`/tienda?...`): lleva `noindex,follow` y no lleva canonical. Elegido porque esas listas cambian con cada parámetro y no son contenido propio: Google no las indexa, pero sigue sus enlaces hasta las fichas. Un canonical hacia `/tienda` habría sido solo una sugerencia que Google puede ignorar cuando la lista es distinta. `/tienda` sin parámetros sí se indexa.
+- **Enlaces sin JavaScript:** el HTML inicial de la portada incluye enlaces a los discos destacados y a las categorías; el de `/tienda` (y cada página del catálogo) enlaza los discos de esa página y la página siguiente/anterior; las fichas enlazan al catálogo y a las categorías. Se ubican debajo de la primera pantalla y desaparecen cuando carga la app, así que el diseño no cambia.
+- **Datos estructurados:** en todas las páginas generales, `MusicStore` (dirección, horario lunes a sábado 11:00–13:00 y 13:40–18:30 —el domingo, al no tener horario, figura cerrado—, zona de servicio Chile, Instagram, logo) y `WebSite` con el nombre de la tienda. En cada ficha se mantiene `Product` con precio en CLP y disponibilidad. No se publican valoraciones, reseñas ni políticas que el negocio no haya definido. Si cambia el horario o la dirección, actualizar `storeSchema` en `worker/seo.ts` y esta guía.
+- **Cloudflare Web Analytics:** Cloudflare inserta su script de estadísticas en las páginas; la política de seguridad (CSP) ahora lo permite (`static.cloudflareinsights.com` y `cloudflareinsights.com`). Antes quedaba bloqueado y generaba un error en la consola de cada página.
+- **Imágenes:** textos alternativos con álbum y artista, `width`/`height` en todas las carátulas, carga diferida fuera de la primera pantalla y prioridad alta para la imagen principal (precargada desde el HTML en portada, tienda y fichas). `og:image` de 1200×630 (`/social-cover.png`) o la carátula del disco. Favicon en `/favicon.ico` (16, 32 y 48 px), `/favicon-96.png` y `/apple-touch-icon.png`.
+
+**Comprobaciones automáticas:**
+
+- `npm run test:ci` prueba el redirect de www, canonical, `noindex`, títulos, `robots.txt`, `sitemap.xml` y datos estructurados.
+- Cada publicación desde `cuenta-nueva` termina con el paso **Comprobar SEO en producción**, que revisa en el sitio real `robots.txt`, `sitemap.xml`, el redirect de www y los canonical (falla en rojo si algo se rompe), y mide la velocidad móvil con Lighthouse (informativo, mediana de 3 mediciones de portada, tienda y una ficha). Los resultados se ven en **Actions → Verificar y publicar la tienda → comprobar**.
+- El flujo **Auditar SEO y velocidad en producción** hace lo mismo bajo demanda (**Actions → Auditar SEO y velocidad en producción → Run workflow**) y en cada pull request, para medir el sitio antes de fusionar.
+- Localmente: `node scripts/check-production-seo.mjs` (sitio real) y `node scripts/lighthouse-summary.mjs <url>`.
+
+**Mantenimiento:** al crear una página pública nueva, agregar su ruta a `PUBLIC_PAGES` (`worker/seo.ts`), su título y descripción a `PAGE_META` (`src/seo.ts`) y su patrón al enrutador de `page()` en `worker/index.ts`. No cambiar la estructura de las URLs existentes ni la ruta del sitemap: Google ya las conoce.
 
 ## Respaldos y mantenimiento
 
@@ -164,6 +187,6 @@ Las skills de Cloudflare están instaladas y su MCP registrado. La autorización
 
 ## Verificación realizada
 
-37 pruebas de integración contra Worker y D1 locales (incluye el contenido, la seguridad y los fallos del aviso por correo): acceso privado, origen, precios manipulados, reservas duplicadas, compradores concurrentes de última unidad, rollback de `D1.batch`, cancelación, vencimiento, pago, despacho, CSV, imágenes, solicitudes y ventas presenciales, EAN/UPC, códigos duplicados y simultáneos, historial y anulación de caja. Además: compilación TypeScript/Vite, dry-run de Wrangler y revisión del rediseño con el logo real. Se recorrieron catálogo, filtros, favoritos, ficha, bolsa, validación del formulario, reserva y cancelación locales, teclado y panel de administración. Se revisaron anchos de 320, 390, 768 y 1265 px. Las pruebas móviles fueron emuladas; no se dispuso de un teléfono físico conectado. Se verificaron rutas, SEO, inventario y acceso administrativo en producción.
+41 pruebas de integración contra Worker y D1 locales (incluye el contenido, la seguridad y los fallos del aviso por correo): acceso privado, origen, precios manipulados, reservas duplicadas, compradores concurrentes de última unidad, rollback de `D1.batch`, cancelación, vencimiento, pago, despacho, CSV, imágenes, solicitudes y ventas presenciales, EAN/UPC, códigos duplicados y simultáneos, historial y anulación de caja. Además: compilación TypeScript/Vite, dry-run de Wrangler y revisión del rediseño con el logo real. Se recorrieron catálogo, filtros, favoritos, ficha, bolsa, validación del formulario, reserva y cancelación locales, teclado y panel de administración. Se revisaron anchos de 320, 390, 768 y 1265 px. Las pruebas móviles fueron emuladas; no se dispuso de un teléfono físico conectado. Se verificaron rutas, SEO, inventario y acceso administrativo en producción. Las pruebas de SEO (redirect de www, canonical, `noindex` del catálogo filtrado, títulos, robots, sitemap y datos estructurados) se suman a la suite local.
 
 No se importaron pedidos ficticios a producción.

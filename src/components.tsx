@@ -98,7 +98,16 @@ export function Modal({
     </dialog>
   );
 }
-export function Cover({ p, eager = false }: { p: Product; eager?: boolean }) {
+export function Cover({
+  p,
+  eager = false,
+  priority = false,
+}: {
+  p: Product;
+  eager?: boolean;
+  /** The main image of the screen (LCP): fetched before other images. */
+  priority?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [p.image]);
   return p.image && !failed ? (
@@ -106,7 +115,8 @@ export function Cover({ p, eager = false }: { p: Product; eager?: boolean }) {
       className="cover-image"
       src={p.image}
       alt={`${p.image.includes("/illustrative-") ? "Ilustración de catálogo para" : "Carátula de referencia de"} ${displayTitle(p.title)} — ${displayTitle(p.artist)}`}
-      loading={eager ? "eager" : "lazy"}
+      loading={eager || priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : "auto"}
       decoding="async"
       width="600"
       height="600"
@@ -129,6 +139,7 @@ export function ProductCard({
   onFavorite,
   favorite = false,
   eager = false,
+  priority = false,
 }: {
   p: Product;
   onOpen: (p: Product) => void;
@@ -136,6 +147,7 @@ export function ProductCard({
   onFavorite: (p: Product) => void;
   favorite?: boolean;
   eager?: boolean;
+  priority?: boolean;
 }) {
   return (
     <article className={`product-card is-${p.format}`}>
@@ -151,7 +163,7 @@ export function ProductCard({
           }}
           aria-label={`Ver ${displayTitle(p.title)} de ${displayTitle(p.artist)}`}
         >
-          <Cover p={p} eager={eager} />
+          <Cover p={p} eager={eager} priority={priority} />
         </a>
         <button
           className={`favorite-button ${favorite ? "saved" : ""}`}
