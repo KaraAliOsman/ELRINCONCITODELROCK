@@ -23,6 +23,14 @@ import { AssistantError, applyAction, chat, type AssistantEnv } from "./assistan
 import { fallbackList, fallbackProduct, fallbackStore } from "./fallback";
 import { SPOTLIGHT_IDS } from "../src/seo";
 import {
+  catalogueStats,
+  filterCatalogue,
+  inventoryStats,
+  loadCatalogue,
+  publicProduct,
+  topCategories,
+} from "./catalogue";
+import {
   MpError,
   checkSignature,
   createPreference,
@@ -301,75 +309,47 @@ async function expireReservations(env: AppEnv) {
     `UPDATE orders SET status='expired',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND payment_status='unpaid' AND ((payment_method='reservation' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (payment_method='mercadopago' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','${ONLINE_GRACE}')))`,
   ).run();
 }
+/** Local tests turn caches off and expect every change at once. */
+const catalogue = (env: AppEnv) =>
+  loadCatalogue(env.DB, { fresh: env.EDGE_CACHE === "off" });
 async function queryProducts(url: URL, env: AppEnv, admin = false) {
-  const clauses = admin ? ["1=1"] : ["active=1"];
-  const bindings: (string | number)[] = [];
-  const rawQuery = (url.searchParams.get("q") || "").trim().slice(0, 150);
-  const q = normal(rawQuery);
-  const words = q.split(" ").filter(Boolean).slice(0, 8);
-  if (words.length) {
-    const search = words.map(() => "search_text LIKE ?").join(" AND ");
-    bindings.push(...words.map(likePattern));
-    clauses.push(
-      admin
-        ? `(( ${search} ) OR id=? OR id=(SELECT product_id FROM product_barcodes WHERE ${barcodeMatch}))`
-        : `(${search})`,
-    );
-    if (admin) bindings.push(rawQuery, rawQuery, gtinKey(rawQuery));
-  }
-  const fmt = url.searchParams.get("format");
-  if (fmt === "vinilo" || fmt === "cd") {
-    clauses.push("format=?");
-    bindings.push(fmt);
-  }
-  const lang = url.searchParams.get("language");
-  if (lang === "es" || lang === "en") {
-    clauses.push("language=?");
-    bindings.push(lang);
-  }
-  const category = url.searchParams.get("category");
-  if (category && category.length < 60) {
-    clauses.push("category=?");
-    bindings.push(category);
-  }
-  if (url.searchParams.get("available") !== "0" && !admin)
-    clauses.push("stock>0");
-  if (url.searchParams.get("featured") === "1") clauses.push("featured=1");
-  const max = Number(url.searchParams.get("maxPrice"));
-  if (Number.isFinite(max) && max > 0) {
-    clauses.push("price<=?");
-    bindings.push(max);
-  }
+  const q = url.searchParams;
   const limit = Math.min(
-    Math.max(Math.floor(Number(url.searchParams.get("limit")) || 24), 1),
+    Math.max(Math.floor(Number(q.get("limit")) || 24), 1),
     admin ? 100 : 48,
   );
-  const page = Math.max(Number(url.searchParams.get("page")) || 1, 1);
+  const page = Math.max(Number(q.get("page")) || 1, 1);
   if (!Number.isInteger(page) || page > 10000)
     throw new HttpError(400, "Página inválida.");
-  const sorts: Record<string, string> = {
-    price_asc: "price ASC",
-    price_desc: "price DESC",
-    artist: "artist ASC,title ASC",
-    featured: "featured DESC,(image != '') DESC,artist ASC,title ASC",
-  };
-  const order =
-    sorts[url.searchParams.get("sort") || "featured"] || sorts.featured;
-  const where = clauses.join(" AND ");
-  const [rows, count] = await env.DB.batch([
-    env.DB.prepare(
-      `SELECT ${publicColumns}${admin ? ",source,updated_at" + barcodeColumns : ""} FROM products WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
-    ).bind(...bindings, limit, (page - 1) * limit),
-    env.DB.prepare(
-      `SELECT COUNT(*) AS total FROM products WHERE ${where}`,
-    ).bind(...bindings),
-  ]);
-  return {
-    products: rows.results as unknown as Product[],
-    total: (count.results[0] as { total: number }).total,
-    page,
-    limit,
-  };
+  const extra: string[] = [];
+  const rawQuery = (q.get("q") || "").trim().slice(0, 150);
+  if (admin && rawQuery) {
+    const { results } = await env.DB.prepare(
+      `SELECT product_id FROM product_barcodes WHERE ${barcodeMatch}`,
+    )
+      .bind(rawQuery, gtinKey(rawQuery))
+      .all<{ product_id: string }>();
+    extra.push(rawQuery, ...results.map((r) => r.product_id));
+  }
+  const list = filterCatalogue(
+    admin ? await loadCatalogue(env.DB, { fresh: true }) : await catalogue(env),
+    q,
+    admin,
+    extra,
+  );
+  const shown = list.slice((page - 1) * limit, page * limit);
+  let products = shown.map(publicProduct);
+  if (admin && shown.length) {
+    // The panel edits these rows, so it gets them straight from the table.
+    const { results } = await env.DB.prepare(
+      `SELECT ${publicColumns},source,updated_at${barcodeColumns} FROM products WHERE id IN (${shown.map(() => "?").join(",")})`,
+    )
+      .bind(...shown.map((p) => p.id))
+      .all<Product>();
+    const rows = new Map(results.map((p) => [p.id, p]));
+    products = shown.flatMap((p) => rows.get(p.id) || []);
+  }
+  return { products, total: list.length, page, limit };
 }
 async function listProducts(url: URL, env: AppEnv, admin = false) {
   if (!admin) quotaGuard(env);
@@ -804,7 +784,7 @@ async function updateProduct(
       );
     throw e;
   }
-  if (results[4].meta.changes !== 1)
+  if (results[4].meta.changes < 1)
     throw new HttpError(
       409,
       "El stock cambió desde que abriste el producto. Actualízalo antes de guardar.",
@@ -1146,12 +1126,8 @@ function quotaGuard(env: AppEnv) {
 }
 async function storeInfo(env: AppEnv) {
   quotaGuard(env);
-  const [cfg, stats] = await Promise.all([
-    settings(env),
-    env.DB.prepare(
-      "SELECT COUNT(*) AS total,SUM(stock>0) AS available,SUM(stock) AS units,SUM(format='vinilo' AND stock>0) AS vinyl,SUM(format='cd' AND stock>0) AS cds FROM products WHERE active=1",
-    ).first(),
-  ]);
+  const [cfg, products] = await Promise.all([settings(env), catalogue(env)]);
+  const stats = catalogueStats(products);
   const options = paymentOptions(env, cfg);
   return json({
     settings: {
@@ -1356,9 +1332,6 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
           "SELECT COUNT(*) AS total,SUM(status='pending') AS pending,SUM(payment_status='paid' AND status NOT IN ('cancelled','expired')) AS paid_orders,SUM(CASE WHEN payment_status='paid' AND status NOT IN ('cancelled','expired') THEN subtotal ELSE 0 END) AS revenue FROM orders",
         ),
         env.DB.prepare(
-          "SELECT COUNT(*) AS products,SUM(stock>0) AS available,SUM(stock) AS units,SUM(stock<=1 AND active=1) AS low_stock FROM products",
-        ),
-        env.DB.prepare(
           "SELECT COUNT(*) AS count FROM requests WHERE status='new'",
         ),
         env.DB.prepare(
@@ -1367,9 +1340,9 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       ]);
       return json({
         orders: results[0].results[0],
-        inventory: results[1].results[0],
-        requests: results[2].results[0],
-        sales: results[3].results,
+        inventory: inventoryStats(await loadCatalogue(env.DB, { fresh: true })),
+        requests: results[1].results[0],
+        sales: results[2].results,
       });
     }
     if (path === "/api/admin/products" && method === "GET")
@@ -1796,7 +1769,7 @@ async function api(req: Request, env: AppEnv, ctx: ExecutionContext) {
       return json({
         updated: results
           .filter((_, i) => i % 2 === 1)
-          .reduce((n, r) => n + r.meta.changes, 0),
+          .filter((r) => r.meta.changes > 0).length,
         total: b.rows.length,
       });
     }
@@ -1811,10 +1784,7 @@ function siteUrl(env: AppEnv) {
   );
 }
 async function ssrCategories(env: AppEnv) {
-  const { results } = await env.DB.prepare(
-    "SELECT category,COUNT(*) AS n FROM products WHERE active=1 AND stock>0 AND category<>'' GROUP BY category ORDER BY n DESC,category ASC LIMIT 12",
-  ).all<{ category: string }>();
-  return results.map((r) => r.category);
+  return topCategories(await catalogue(env));
 }
 async function page(req: Request, env: AppEnv) {
   const url = new URL(req.url),
@@ -1828,9 +1798,9 @@ async function page(req: Request, env: AppEnv) {
       },
     });
   if (path === "/sitemap.xml") {
-    const { results } = await env.DB.prepare(
-      "SELECT slug,updated_at FROM products WHERE active=1 AND stock>0 ORDER BY slug",
-    ).all<{ slug: string; updated_at: string }>();
+    const results = (await catalogue(env)).items
+      .filter((p) => Number(p.active) === 1 && p.stock > 0)
+      .sort((a, b) => (a.slug < b.slug ? -1 : 1));
     return new Response(sitemapXml(site, results), {
       headers: {
         "Content-Type": "application/xml;charset=utf-8",
@@ -1966,9 +1936,9 @@ async function page(req: Request, env: AppEnv) {
   });
 }
 // Public, identical-for-everyone GETs are served from Cloudflare's edge cache
-// for a short time. The catalogue queries scan the whole products table, and
-// D1 Free allows 5M rows read per day: without this, normal traffic plus
-// crawlers exhausted the quota and took the store down. Stock stays safe:
+// for a short time. Behind it, catalogue.ts answers lists from a ready-made
+// copy: scanning the products table per request used up the 5M rows/day of
+// D1 Free and took the store down. Stock stays safe:
 // checkout and payment re-check each disc in D1, never through this cache.
 const EDGE_TTL = 120;
 const CACHED_API = new Set(["/api/store", "/api/products"]);
